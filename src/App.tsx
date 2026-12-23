@@ -226,7 +226,7 @@ export default function App() {
     <div className="shell">
       <aside className={`sidebar ${sidebar ? 'open' : ''}`}>
         <div className="brand">
-          <img src="/icon.svg" alt="" />
+          <img src={data?.config.profile.logoUrl || '/icon.svg'} alt="" onError={(e) => { e.currentTarget.src = '/icon.svg'; }} />
           <div><strong>{data?.config.profile.name || 'Admin DKM'}</strong><span>Admin DKM</span></div>
           <button className="icon-btn only-mobile" onClick={() => setSidebar(false)} aria-label="Tutup menu"><X /></button>
         </div>
@@ -258,7 +258,7 @@ export default function App() {
       </aside>
       {sidebar && <div className="scrim" onClick={() => setSidebar(false)} />}
 
-      <main className="main">
+      <main className="main" data-page={activePage}>
         <header className="topbar">
           <button className="icon-btn only-mobile" onClick={() => setSidebar(true)} aria-label="Buka menu"><Menu /></button>
           <h1>{menus.find((m) => m.id === activePage)?.label}</h1>
@@ -267,6 +267,22 @@ export default function App() {
             <button className="icon-btn" onClick={() => setDark(!dark)} aria-label="Mode gelap">{dark ? <Sun size={19} /> : <Moon size={19} />}</button>
           </div>
         </header>
+
+        <section className="admin-banner">
+          <div>
+            <div className="admin-banner-title">Panel Pengurus • {data?.config.profile.name || 'Masjid'}</div>
+            <div className="admin-banner-user">{membership?.displayName || actorEmail} ({role})</div>
+          </div>
+          <span className="role-badge">{role}</span>
+        </section>
+        <nav className="admin-tabs" aria-label="Menu panel pengurus">
+          {menus.map((m) => (
+            <button key={m.id} className={activePage === m.id ? 'active' : ''} onClick={() => ctx.go(m.id)}>
+              <m.icon size={16} /> {m.label}
+              {m.id === 'kas' && (data?.pending.filter((p) => p.status === 'pending').length || 0) > 0 && <span className="badge">{data!.pending.filter((p) => p.status === 'pending').length}</span>}
+            </button>
+          ))}
+        </nav>
 
         {DEMO && <div className="demo-banner"><Eye size={17} /> MODE DEMO — data contoh, perubahan hanya di browser ini dan tidak menulis Firestore. Hapus <code>?demo=1</code> untuk login asli.</div>}
         {data?.config.isExampleData && !DEMO && <div className="warn-banner"><AlertTriangle size={17} /> Konfigurasi masih data contoh. Ganti lewat Pengaturan Masjid sebelum dipakai resmi.</div>}
@@ -336,12 +352,18 @@ function Login({ error, onError }: { error: string; onError: (s: string) => void
     <div className="login-wrap">
       <form className="login-card" onSubmit={submit}>
         <img src="/icon.svg" alt="" className="login-logo" />
-        <h1>Admin DKM</h1>
-        <p className="muted">Masuk dengan akun pengurus yang sudah dibuatkan admin/koordinator.</p>
+        <h1>⚙️ Panel Pengurus BKM</h1>
+        <p className="muted">Masuk dengan email dan password akun pengurus yang sudah dibuatkan admin/koordinator. Hak akses mengikuti jabatan akun Anda.</p>
+        <div className="role-guide" aria-label="Penjelasan hak akses pengurus">
+          <div className="role-card"><div><strong>👑 Ketua / Admin</strong><div className="muted">Semua akses + Poster A4 & Log</div></div><span className="status-badge green">Admin</span></div>
+          <div className="role-card"><div><strong>📣 Humas & Media</strong><div className="muted">Profil, poster, TV, jadwal & Jumat</div></div><span className="status-badge green">Humas</span></div>
+          <div className="role-card"><div><strong>💰 Bendahara</strong><div className="muted">Kas, verifikasi infaq & CSV</div></div><span className="status-badge yellow">Bendahara</span></div>
+          <div className="role-card"><div><strong>🎬 Remaja Masjid</strong><div className="muted">Kirim draft poster & agenda</div></div><span className="status-badge yellow">Remaja</span></div>
+        </div>
         {error && <div className="error-banner"><AlertTriangle size={16} /> {error}</div>}
         <label>Email<input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="pengurus@email.id" /></label>
         <label>Password<input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" /></label>
-        <button className="btn primary block" disabled={busy}>{busy ? 'Memeriksa…' : 'Masuk'}</button>
+        <button className="btn primary block" disabled={busy}>{busy ? 'Memeriksa…' : 'Masuk Panel Pengurus'}</button>
         <p className="muted small">Belum punya akun? Hubungi admin masjid/koordinator. Pendaftaran mandiri menjadi admin tidak dibuka demi keamanan kas.</p>
         <a className="demo-link" href="?demo=1">Lihat tampilan mode demo</a>
       </form>
@@ -356,8 +378,9 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
   const pendingCount = d.pending.filter((p) => p.status === 'pending').length;
   return (
     <div className="page">
-      <section className="hero-card">
+      <section className={`hero-card ${d.config.profile.photoUrl ? 'has-photo' : ''}`} style={d.config.profile.photoUrl ? { backgroundImage: `linear-gradient(90deg, rgba(7,61,46,.92), rgba(13,92,70,.72)), url(${d.config.profile.photoUrl})` } : undefined}>
         <div>
+          {d.config.profile.logoUrl && <img className="hero-logo" src={d.config.profile.logoUrl} alt="" onError={(e) => { e.currentTarget.style.display = 'none'; }} />}
           <span className="eyebrow">Assalamu’alaikum, pengurus</span>
           <h2>{d.config.profile.name}</h2>
           <p>{d.config.isExampleData ? 'Masih memakai data contoh. Lengkapi identitas, rekening, dan QRIS lewat Pengaturan Masjid.' : d.config.profile.tagline}</p>
@@ -409,6 +432,8 @@ const PRAYER_LABELS: Record<string, string> = { imsak: 'Imsak', fajr: 'Subuh', s
 function ConfigPage({ ctx }: { ctx: Ctx }) {
   const [form, setForm] = useState<MosqueConfig>(() => structuredClone(ctx.data!.config));
   const [busy, setBusy] = useState(false);
+  const [heroPreviewError, setHeroPreviewError] = useState(false);
+  const [logoPreviewError, setLogoPreviewError] = useState(false);
   const readOnly = ctx.role === 'bendahara';
   useEffect(() => { setForm(structuredClone(ctx.data!.config)); }, [ctx.data!.config]);
   const set = (path: string, value: unknown) => setForm((f) => {
@@ -447,8 +472,40 @@ function ConfigPage({ ctx }: { ctx: Ctx }) {
             <label>Provinsi<input value={form.profile.province} onChange={(e) => set('profile.province', e.target.value)} /></label>
             <label>WhatsApp humas<input value={form.profile.whatsappHumas} onChange={(e) => set('profile.whatsappHumas', e.target.value)} placeholder="62812…" /></label>
             <label>Link Google Maps<input value={form.profile.mapsUrl} onChange={(e) => set('profile.mapsUrl', e.target.value)} placeholder="https://maps.google.com/…" /></label>
-            <label>URL logo<input value={form.profile.logoUrl} onChange={(e) => set('profile.logoUrl', e.target.value)} placeholder="https://… (upload Cloudinary menyusul)" /></label>
-            <label>URL foto masjid<input value={form.profile.photoUrl} onChange={(e) => set('profile.photoUrl', e.target.value)} placeholder="https://…" /></label>
+            <div className="wide hero-setting">
+              <div className="row-between">
+                <div>
+                  <strong>Foto Hero Masjid</strong>
+                  <p className="muted small">Foto utama yang tampil besar di beranda portal jamaah. Tempel URL gambar; upload langsung menyusul.</p>
+                </div>
+                {form.profile.photoUrl && <button type="button" className="btn ghost small danger-text" onClick={() => { set('profile.photoUrl', ''); setHeroPreviewError(false); }}><Trash2 size={15} /> Hapus foto</button>}
+              </div>
+              <div className="hero-preview">
+                {form.profile.photoUrl && validUrl(form.profile.photoUrl) && !heroPreviewError
+                  ? <img src={form.profile.photoUrl} alt="Pratinjau foto hero masjid" onError={() => setHeroPreviewError(true)} />
+                  : <div className="hero-preview-empty"><ImageIcon size={34} /><span>{form.profile.photoUrl ? 'Gambar belum bisa dimuat. Periksa URL-nya.' : 'Belum ada foto hero'}</span></div>}
+                <div className="hero-preview-overlay">
+                  <span>Portal Jamaah</span>
+                  <strong>{form.profile.name || 'Nama Masjid'}</strong>
+                  <small>{form.profile.tagline || 'Foto hero tampil di sini'}</small>
+                </div>
+              </div>
+              <label>URL Foto Hero Masjid
+                <input type="url" inputMode="url" value={form.profile.photoUrl} onChange={(e) => { set('profile.photoUrl', e.target.value); setHeroPreviewError(false); }} placeholder="https://…/foto-masjid.jpg" />
+              </label>
+              <p className="muted small">Disarankan foto landscape rasio 16:9, misalnya 1600 × 900 piksel. Bagian tengah foto tetap terlihat saat dipotong di HP dan TV.</p>
+            </div>
+            <div className="wide logo-setting">
+              <div className="logo-preview">
+                {form.profile.logoUrl && validUrl(form.profile.logoUrl) && !logoPreviewError
+                  ? <img src={form.profile.logoUrl} alt="Pratinjau logo masjid" onError={() => setLogoPreviewError(true)} />
+                  : <img src="/icon.svg" alt="" />}
+              </div>
+              <label>URL logo masjid
+                <input type="url" inputMode="url" value={form.profile.logoUrl} onChange={(e) => { set('profile.logoUrl', e.target.value); setLogoPreviewError(false); }} placeholder="https://…/logo-masjid.png (tempel URL gambar; upload langsung menyusul)" />
+              </label>
+              {form.profile.logoUrl && <button type="button" className="btn ghost small danger-text" onClick={() => { set('profile.logoUrl', ''); setLogoPreviewError(false); }}><Trash2 size={15} /> Hapus logo</button>}
+            </div>
             <label className="wide">Sejarah singkat<textarea rows={3} value={form.profile.history} onChange={(e) => set('profile.history', e.target.value)} /></label>
             <label className="check wide"><input type="checkbox" checked={form.isExampleData} onChange={(e) => set('isExampleData', e.target.checked)} /> Masih data contoh (hilangkan centang setelah data asli lengkap)</label>
           </div>
