@@ -16,7 +16,7 @@ import { auth, db, firebaseReady, MOSQUE_ID } from './firebase';
 import { demoData, exampleConfig } from './demo';
 import type {
   AdminData, AuditLog, Banner, DashboardSummary, FridayOfficer, Membership,
-  MosqueConfig, MosqueEvent, PendingInfaq, Role, Transaction,
+  MosqueConfig, MosqueEvent, PendingInfaq, PortalContent, Role, Transaction,
 } from './types';
 
 const DEMO = new URLSearchParams(window.location.search).get('demo') === '1';
@@ -37,6 +37,144 @@ const errMsg = (e: unknown) => {
   return e instanceof Error ? e.message : 'Terjadi kesalahan.';
 };
 const validUrl = (s: string) => !s || /^https?:\/\/[^\s]+$/i.test(s.trim());
+
+const emptyPortalContent = (): Required<PortalContent> => ({
+  announcement: '',
+  hadith: { arabic: '', text: '', source: '' },
+  youtubeVideos: [], services: [], lostItems: [], donationItems: [],
+  renovation: { title: '', current: 0, target: 0 },
+  ambulancePhone: '',
+});
+
+function normalizePortalContent(raw: unknown): Required<PortalContent> {
+  const base = emptyPortalContent();
+  if (!raw || typeof raw !== 'object') return base;
+  const c = raw as PortalContent;
+  return {
+    announcement: typeof c.announcement === 'string' ? c.announcement : '',
+    hadith: {
+      arabic: typeof c.hadith?.arabic === 'string' ? c.hadith.arabic : '',
+      text: typeof c.hadith?.text === 'string' ? c.hadith.text : '',
+      source: typeof c.hadith?.source === 'string' ? c.hadith.source : '',
+    },
+    youtubeVideos: Array.isArray(c.youtubeVideos) ? c.youtubeVideos : [],
+    services: Array.isArray(c.services) ? c.services : [],
+    lostItems: Array.isArray(c.lostItems) ? c.lostItems : [],
+    donationItems: Array.isArray(c.donationItems) ? c.donationItems : [],
+    renovation: {
+      title: typeof c.renovation?.title === 'string' ? c.renovation.title : '',
+      current: Number.isFinite(c.renovation?.current) ? Number(c.renovation?.current) : 0,
+      target: Number.isFinite(c.renovation?.target) ? Number(c.renovation?.target) : 0,
+    },
+    ambulancePhone: typeof c.ambulancePhone === 'string' ? c.ambulancePhone : '',
+  };
+}
+
+const withPortalContent = (config: MosqueConfig): MosqueConfig => ({
+  ...config,
+  content: normalizePortalContent(config.content),
+});
+
+const contentLines = (text: string) => text.split('\n').map((line) => line.trim()).filter(Boolean);
+const pipeParts = (line: string) => line.split('|').map((part) => part.trim());
+const slugId = (prefix: string, value: string, index: number, used: Set<string>) => {
+  const slug = value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || `item-${index + 1}`;
+  let id = `${prefix}-${slug}`;
+  if (used.has(id)) id = `${id}-${index + 1}`;
+  used.add(id);
+  return id;
+};
+const checkLength = (label: string, value: string, max: number) => {
+  if (value.length > max) throw new Error(`${label} terlalu panjang (maksimal ${max} karakter).`);
+};
+const checkCount = (label: string, count: number, max: number) => {
+  if (count > max) throw new Error(`${label} maksimal ${max} baris.`);
+};
+const cleanPhone = (value: string) => {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  let cleaned = trimmed.replace(/[\s().-]/g, '');
+  if (cleaned.startsWith('08')) cleaned = `62${cleaned.slice(1)}`;
+  else if (cleaned.startsWith('+')) cleaned = cleaned.slice(1);
+  if (!/^\d{3,15}$/.test(cleaned)) throw new Error('Nomor ambulans tidak valid. Gunakan angka saja, misalnya 62812… atau nomor layanan pendek.');
+  return cleaned;
+};
+
+function parseYoutubeVideos(text: string): NonNullable<PortalContent['youtubeVideos']> {
+  const lines = contentLines(text); checkCount('Video YouTube', lines.length, 20);
+  const used = new Set<string>();
+  return lines.map((line, index) => {
+    const [title = '', speaker = '', duration = '', url = '', kindRaw = 'full'] = pipeParts(line);
+    const kind = kindRaw.toLowerCase();
+    if (!title || !url) throw new Error(`Video YouTube baris ${index + 1}: judul dan URL wajib diisi.`);
+    if (!validUrl(url)) throw new Error(`Video YouTube baris ${index + 1}: URL harus diawali http:// atau https://.`);
+    if (kind !== 'full' && kind !== 'shorts') throw new Error(`Video YouTube baris ${index + 1}: jenis harus full atau shorts.`);
+    checkLength('Judul video', title, 180); checkLength('Pemateri video', speaker, 120);
+    checkLength('Durasi video', duration, 40); checkLength('URL video', url, 1000);
+    return { id: slugId('video', title, index, used), title, speaker, duration, url, kind };
+  });
+}
+
+function parseServices(text: string): NonNullable<PortalContent['services']> {
+  const lines = contentLines(text); checkCount('Layanan jamaah', lines.length, 30);
+  const used = new Set<string>();
+  return lines.map((line, index) => {
+    const parts = pipeParts(line);
+    const icon = parts[0] || '🕌';
+    const title = parts[1] || '';
+    const maybeUrl = parts.length >= 4 ? parts[parts.length - 1] : '';
+    const hasUrl = /^https?:\/\//i.test(maybeUrl);
+    const description = (hasUrl ? parts.slice(2, -1) : parts.slice(2)).join(' | ');
+    const url = hasUrl ? maybeUrl : '';
+    if (!title) throw new Error(`Layanan jamaah baris ${index + 1}: judul wajib diisi.`);
+    if (url && !validUrl(url)) throw new Error(`Layanan jamaah baris ${index + 1}: URL harus diawali http:// atau https://.`);
+    checkLength('Ikon layanan', icon, 16); checkLength('Judul layanan', title, 120);
+    checkLength('Deskripsi layanan', description, 300); checkLength('URL layanan', url, 1000);
+    return { id: slugId('layanan', title, index, used), icon, title, description, url };
+  });
+}
+
+function parseLostItems(text: string): NonNullable<PortalContent['lostItems']> {
+  const lines = contentLines(text); checkCount('Barang tertinggal', lines.length, 30);
+  const used = new Set<string>();
+  return lines.map((line, index) => {
+    const parts = pipeParts(line);
+    const title = parts[0] || '';
+    const maybeDate = parts.length >= 3 ? parts[parts.length - 1] : '';
+    const hasDate = /^\d{4}-\d{2}-\d{2}$/.test(maybeDate);
+    const detail = (hasDate ? parts.slice(1, -1) : parts.slice(1)).join(' | ');
+    const date = hasDate ? maybeDate : '';
+    if (!title) throw new Error(`Barang tertinggal baris ${index + 1}: nama barang wajib diisi.`);
+    if (maybeDate && parts.length >= 3 && !hasDate && /^\d{4}/.test(maybeDate)) {
+      throw new Error(`Barang tertinggal baris ${index + 1}: tanggal gunakan format YYYY-MM-DD.`);
+    }
+    checkLength('Nama barang tertinggal', title, 160); checkLength('Detail barang tertinggal', detail, 400);
+    return { id: slugId('barang', title, index, used), title, detail, date };
+  });
+}
+
+function parseDonationItems(text: string): NonNullable<PortalContent['donationItems']> {
+  const lines = contentLines(text); checkCount('Donasi barang', lines.length, 30);
+  const used = new Set<string>();
+  return lines.map((line, index) => {
+    const parts = pipeParts(line);
+    const name = parts[0] || '';
+    const qty = parts.slice(1).join(' | ');
+    if (!name) throw new Error(`Donasi barang baris ${index + 1}: nama kebutuhan wajib diisi.`);
+    checkLength('Nama donasi barang', name, 160); checkLength('Jumlah donasi barang', qty, 80);
+    return { id: slugId('donasi', name, index, used), name, qty };
+  });
+}
+
+const serializeYoutubeVideos = (items: NonNullable<PortalContent['youtubeVideos']>) =>
+  items.map((v) => [v.title, v.speaker, v.duration, v.url, v.kind].join(' | ')).join('\n');
+const serializeServices = (items: NonNullable<PortalContent['services']>) =>
+  items.map((v) => [v.icon, v.title, v.description, v.url].filter((part, i) => i < 3 || part).join(' | ')).join('\n');
+const serializeLostItems = (items: NonNullable<PortalContent['lostItems']>) =>
+  items.map((v) => [v.title, v.detail, v.date].filter((part, i) => i < 2 || part).join(' | ')).join('\n');
+const serializeDonationItems = (items: NonNullable<PortalContent['donationItems']>) =>
+  items.map((v) => [v.name, v.qty].filter((part, i) => i < 1 || part).join(' | ')).join('\n');
 
 type Page = 'dashboard' | 'config' | 'poster' | 'jadwal' | 'kas' | 'akun' | 'qr';
 
@@ -131,7 +269,8 @@ export default function App() {
         const snap = await getDocs(query(collection(db, 'memberships'), where('mosqueId', '==', MOSQUE_ID)));
         memberships = snap.docs.map((d) => ({ id: d.id, ...(d.data() as object) }) as Membership).filter((m) => m.mosqueId === MOSQUE_ID);
       } catch { memberships = []; }
-      const config = (configSnap?.exists() ? { ...structuredClone(exampleConfig), ...(configSnap.data() as MosqueConfig) } : structuredClone(exampleConfig));
+      const rawConfig = (configSnap?.exists() ? { ...structuredClone(exampleConfig), ...(configSnap.data() as MosqueConfig) } : structuredClone(exampleConfig));
+      const config = withPortalContent(rawConfig);
       const summary = summarySnap?.exists() ? (summarySnap.data() as DashboardSummary) : computeSummary(config, transactions, pending);
       setData({ config, summary, banners, events, officers, transactions, pending, memberships, auditLogs });
     } catch (e) { fail(e); } finally { setLoading(false); }
@@ -426,18 +565,30 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
 const FEATURE_LABELS: Record<string, string> = {
   poster: 'Poster pengumuman', cashReport: 'Laporan kas publik', fridayOfficers: 'Petugas Jumat',
   studySchedule: 'Jadwal kajian', infaq: 'Infaq online', tvMode: 'Mode TV',
-  youtube: 'YouTube (V1.1)', dailyHadith: 'Hadis harian (V1.1)', services: 'Layanan jamaah (V1.1)',
-  lostAndFound: 'Barang tertinggal (V1.1)', feedback: 'Kotak saran (V1.1)',
+  youtube: 'YouTube', dailyHadith: 'Hadis harian', services: 'Layanan jamaah',
+  lostAndFound: 'Barang tertinggal', feedback: 'Kotak saran',
 };
 const PRAYER_LABELS: Record<string, string> = { imsak: 'Imsak', fajr: 'Subuh', sunrise: 'Syuruq', dhuhr: 'Dzuhur', asr: 'Ashar', maghrib: 'Maghrib', isha: 'Isya' };
 
 function ConfigPage({ ctx }: { ctx: Ctx }) {
-  const [form, setForm] = useState<MosqueConfig>(() => structuredClone(ctx.data!.config));
+  const [form, setForm] = useState<MosqueConfig>(() => withPortalContent(structuredClone(ctx.data!.config)));
+  const [youtubeText, setYoutubeText] = useState(() => serializeYoutubeVideos(normalizePortalContent(ctx.data!.config.content).youtubeVideos));
+  const [servicesText, setServicesText] = useState(() => serializeServices(normalizePortalContent(ctx.data!.config.content).services));
+  const [lostItemsText, setLostItemsText] = useState(() => serializeLostItems(normalizePortalContent(ctx.data!.config.content).lostItems));
+  const [donationItemsText, setDonationItemsText] = useState(() => serializeDonationItems(normalizePortalContent(ctx.data!.config.content).donationItems));
   const [busy, setBusy] = useState(false);
   const [heroPreviewError, setHeroPreviewError] = useState(false);
   const [logoPreviewError, setLogoPreviewError] = useState(false);
   const readOnly = ctx.role === 'bendahara';
-  useEffect(() => { setForm(structuredClone(ctx.data!.config)); }, [ctx.data!.config]);
+  useEffect(() => {
+    const next = withPortalContent(structuredClone(ctx.data!.config));
+    const content = normalizePortalContent(next.content);
+    setForm(next);
+    setYoutubeText(serializeYoutubeVideos(content.youtubeVideos));
+    setServicesText(serializeServices(content.services));
+    setLostItemsText(serializeLostItems(content.lostItems));
+    setDonationItemsText(serializeDonationItems(content.donationItems));
+  }, [ctx.data!.config]);
   const set = (path: string, value: unknown) => setForm((f) => {
     const next = structuredClone(f) as unknown as Record<string, unknown>;
     const parts = path.split('.');
@@ -447,6 +598,7 @@ function ConfigPage({ ctx }: { ctx: Ctx }) {
     return next as unknown as MosqueConfig;
   });
   const num = (v: string) => (v === '' ? 0 : Number(v));
+  const content = normalizePortalContent(form.content);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -455,8 +607,46 @@ function ConfigPage({ ctx }: { ctx: Ctx }) {
     if (form.location.longitude < -180 || form.location.longitude > 180) return ctx.fail(new Error('Longitude harus antara -180 dan 180.'));
     const urls = [form.profile.mapsUrl, form.profile.logoUrl, form.profile.photoUrl, form.finance.qrisImageUrl];
     if (urls.some((u) => !validUrl(u))) return ctx.fail(new Error('Ada URL yang tidak valid. Gunakan alamat diawali http:// atau https://.'));
+    let nextForm: MosqueConfig;
+    try {
+      const content = normalizePortalContent(form.content);
+      checkLength('Pengumuman portal', content.announcement, 500);
+      checkLength('Hadis Arab', content.hadith.arabic, 1000);
+      checkLength('Terjemahan hadis', content.hadith.text, 1000);
+      checkLength('Sumber hadis', content.hadith.source, 160);
+      const hadithParts = [content.hadith.arabic, content.hadith.text, content.hadith.source].filter((v) => v.trim()).length;
+      if (hadithParts > 0 && hadithParts < 3) throw new Error('Hadis harian isi lengkap: teks Arab, terjemahan, dan sumber; atau kosongkan semuanya.');
+      checkLength('Judul target renovasi', content.renovation.title, 180);
+      if (!Number.isInteger(content.renovation.current) || !Number.isInteger(content.renovation.target)
+        || content.renovation.current < 0 || content.renovation.target < 0
+        || content.renovation.current > 100000000000 || content.renovation.target > 100000000000) {
+        throw new Error('Target renovasi: terkumpul dan target harus bilangan bulat 0 atau lebih.');
+      }
+      nextForm = {
+        ...form,
+        mosqueId: MOSQUE_ID,
+        content: {
+          announcement: content.announcement.trim(),
+          hadith: {
+            arabic: content.hadith.arabic.trim(),
+            text: content.hadith.text.trim(),
+            source: content.hadith.source.trim(),
+          },
+          youtubeVideos: parseYoutubeVideos(youtubeText),
+          services: parseServices(servicesText),
+          lostItems: parseLostItems(lostItemsText),
+          donationItems: parseDonationItems(donationItemsText),
+          renovation: {
+            title: content.renovation.title.trim(),
+            current: content.renovation.current,
+            target: content.renovation.target,
+          },
+          ambulancePhone: cleanPhone(content.ambulancePhone),
+        },
+      };
+    } catch (err) { return ctx.fail(err); }
     setBusy(true);
-    try { await ctx.saveConfig({ ...form, mosqueId: MOSQUE_ID }); }
+    try { await ctx.saveConfig(nextForm); }
     catch (err) { ctx.fail(err); } finally { setBusy(false); }
   };
 
@@ -577,6 +767,51 @@ function ConfigPage({ ctx }: { ctx: Ctx }) {
           <label className="block-label">Fasilitas (satu per baris)
             <textarea rows={4} value={form.facilities.join('\n')} onChange={(e) => set('facilities', e.target.value.split('\n').map((s) => s.trim()).filter(Boolean))} />
           </label>
+        </section>
+
+        <section className="card">
+          <h3>Konten Portal Jamaah</h3>
+          <p className="muted small">Isi bagian ini untuk memperbarui portal jamaah. Kosongkan bila belum ada; portal menyembunyikan bagian kosong. Sakelar fitur di bawah mengatur tampil/sembunyi, tetapi tidak menghalangi penyimpanan isi.</p>
+          <div className="form-grid">
+            <label className="wide">Pengumuman portal
+              <textarea rows={2} maxLength={500} value={content.announcement} onChange={(e) => set('content.announcement', e.target.value)} placeholder="Contoh: Kerja bakti Ahad pukul 06.30, sarapan bersama setelahnya" />
+            </label>
+            <label className="wide">Hadis harian — teks Arab
+              <textarea rows={2} dir="rtl" lang="ar" value={content.hadith.arabic} onChange={(e) => set('content.hadith.arabic', e.target.value)} placeholder="Tulis teks Arab hadis" />
+            </label>
+            <label className="wide">Hadis harian — terjemahan
+              <textarea rows={2} value={content.hadith.text} onChange={(e) => set('content.hadith.text', e.target.value)} placeholder="Terjemahan hadis" />
+            </label>
+            <label>Sumber hadis<input value={content.hadith.source} onChange={(e) => set('content.hadith.source', e.target.value)} placeholder="HR. Bukhari" /></label>
+            <label>Nomor ambulans<input inputMode="tel" value={content.ambulancePhone} onChange={(e) => set('content.ambulancePhone', e.target.value)} placeholder="62812… atau 118" /></label>
+          </div>
+
+          <h4>Target renovasi</h4>
+          <div className="form-grid">
+            <label className="wide">Judul target<input value={content.renovation.title} onChange={(e) => set('content.renovation.title', e.target.value)} placeholder="Peremajaan AC & karpet ruang utama" /></label>
+            <label>Terkumpul (Rp)<input type="number" min={0} step={1} value={content.renovation.current} onChange={(e) => set('content.renovation.current', num(e.target.value))} /></label>
+            <label>Target (Rp)<input type="number" min={0} step={1} value={content.renovation.target} onChange={(e) => set('content.renovation.target', num(e.target.value))} /></label>
+          </div>
+
+          <label className="block-label pipe-editor">Video YouTube (satu video per baris)
+            <textarea rows={5} value={youtubeText} onChange={(e) => setYoutubeText(e.target.value)} placeholder={'Judul kajian | Nama pemateri | 42 menit | https://youtube.com/watch?v=… | full\nJudul Shorts | Nama pemateri | 58 detik | https://youtube.com/shorts/… | shorts'} />
+          </label>
+          <p className="muted small editor-help">Format: Judul | Pemateri | Durasi | URL | full atau shorts. Maksimal 20 video.</p>
+
+          <label className="block-label pipe-editor">Layanan jamaah (satu layanan per baris)
+            <textarea rows={5} value={servicesText} onChange={(e) => setServicesText(e.target.value)} placeholder={'🚑 | Ambulans | Layanan antar jamaah & warga | https://…\n📖 | TPA / TPQ | Senin–Jumat pukul 16.00'} />
+          </label>
+          <p className="muted small editor-help">Format: Ikon | Judul | Deskripsi | URL (URL boleh kosong). Maksimal 30 layanan.</p>
+
+          <label className="block-label pipe-editor">Barang tertinggal (satu barang per baris)
+            <textarea rows={4} value={lostItemsText} onChange={(e) => setLostItemsText(e.target.value)} placeholder={'Kunci motor | Gantungan hitam, ditemukan di serambi depan | 2026-12-20'} />
+          </label>
+          <p className="muted small editor-help">Format: Nama barang | Detail/lokasi ditemukan | Tanggal YYYY-MM-DD. Maksimal 30 barang.</p>
+
+          <label className="block-label pipe-editor">Kebutuhan donasi barang (satu kebutuhan per baris)
+            <textarea rows={4} value={donationItemsText} onChange={(e) => setDonationItemsText(e.target.value)} placeholder={'Air mineral dus | 6 dus\nMushaf Al-Qur’an tajwid | 15 eksemplar'} />
+          </label>
+          <p className="muted small editor-help">Format: Nama kebutuhan | Jumlah. Maksimal 30 kebutuhan.</p>
         </section>
 
         <section className="card">
@@ -1064,7 +1299,7 @@ function AkunPage({ ctx }: { ctx: Ctx }) {
       if (!config?.profile?.name || !config?.finance?.funds) throw new Error('File tidak berisi konfigurasi masjid yang valid.');
       if (config.mosqueId && config.mosqueId !== MOSQUE_ID) throw new Error(`Backup untuk mosqueId ${config.mosqueId}, bukan ${MOSQUE_ID}.`);
       if (!window.confirm(`Pulihkan konfigurasi “${config.profile.name}” dari backup? Pengaturan saat ini akan diganti. Transaksi tidak diubah.`)) return;
-      await ctx.saveConfig({ ...structuredClone(exampleConfig), ...config, mosqueId: MOSQUE_ID });
+      await ctx.saveConfig(withPortalContent({ ...structuredClone(exampleConfig), ...config, mosqueId: MOSQUE_ID }));
     } catch (err) { ctx.fail(err); }
   };
 

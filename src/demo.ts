@@ -32,6 +32,13 @@ export const exampleConfig: MosqueConfig = {
     { id: 'bm2', name: 'Nama Bendahara (contoh)', role: 'Bendahara' },
   ],
   facilities: ['Tempat wudu', 'Toilet', 'Parkir motor', 'Ruang serbaguna'],
+  content: {
+    announcement: '',
+    hadith: { arabic: '', text: '', source: '' },
+    youtubeVideos: [], services: [], lostItems: [], donationItems: [],
+    renovation: { title: '', current: 0, target: 0 },
+    ambulancePhone: '',
+  },
 };
 
 const today = new Date();

@@ -456,3 +456,6 @@ html[data-theme="dark"] .warn-banner{color:#e2c98e}
   .admin-banner,.admin-tabs{display:none!important}
   .a4-poster{box-shadow:none;border:0}
 }
+
+.pipe-editor textarea{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86rem;line-height:1.55}
+.editor-help{margin-top:6px}
