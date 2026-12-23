@@ -257,3 +257,199 @@ html[data-theme="dark"] .status-badge.yellow{color:var(--gold-light)}
   .login-card{padding:20px 16px}.toast{bottom:92px}
 }
 @media print{.admin-banner,.admin-tabs{display:none!important}.main{padding:0}.page{max-width:none}}
+
+/* Editorial board ledger — aligned with the warm portal language */
+:root{
+  --bg:#f7f3ea;--surface:#fffdf7;--surface2:#f1eadb;--text:#12352a;--muted:#68736b;
+  --border:#ddd2ba;--border-soft:#e8dfca;--emerald:#0d5c46;--emerald-dark:#12352a;--emerald2:#176b52;
+  --primary-soft:#e9efe7;--gold:#a97c2f;--gold-light:#c8a45c;--gold-soft:#f4ecd8;
+  --danger:#9f2d20;--danger-soft:#f8e9e4;--success:#176b52;--success-soft:#e9efe7;
+  --shadow:0 1px 2px rgba(63,48,20,.05);--radius:7px;
+  --serif:"Marcellus","Fraunces",Georgia,serif;
+  --serif-soft:"Fraunces",Georgia,serif;
+}
+html[data-theme="dark"]{
+  --bg:#111a16;--surface:#18241e;--surface2:#1e2d25;--text:#eee7d6;--muted:#a9b2a5;
+  --border:#35473c;--border-soft:#2a3a31;--emerald:#7fb69f;--emerald-dark:#eee7d6;--emerald2:#9bc7b2;
+  --primary-soft:#20362c;--gold:#c8a45c;--gold-light:#d8bc7d;--gold-soft:#302817;
+  --danger:#e39a8d;--danger-soft:#3a211d;--success:#9bc7b2;--success-soft:#20362c;
+  --shadow:none;
+}
+body{background:var(--bg);color:var(--text);font-family:"Plus Jakarta Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+h1,h2,.brand strong,.admin-banner-title,.a4-head h2{font-family:var(--serif);font-weight:400;letter-spacing:.01em}
+h3,h4{font-family:var(--serif-soft);font-weight:600;letter-spacing:.005em}
+::selection{background:#e7d7ae;color:#12352a}
+input,select,textarea{border-color:var(--border);border-radius:4px;background:#fffefa;padding:10px 11px}
+html[data-theme="dark"] input,html[data-theme="dark"] select,html[data-theme="dark"] textarea{background:#141f19}
+input:focus,select:focus,textarea:focus{border-color:var(--gold);box-shadow:0 0 0 2px color-mix(in srgb,var(--gold) 22%,transparent)}
+label{font-weight:600;color:var(--text)}
+code{border-radius:3px;background:var(--surface2)}
+a{color:var(--emerald);text-decoration-color:color-mix(in srgb,var(--gold) 65%,transparent);text-underline-offset:3px}
+
+/* Sidebar as a quiet contents page */
+.sidebar{width:238px;flex-basis:238px;background:var(--surface);color:var(--text);border-right:1px solid var(--border);padding:22px 18px}
+.brand{align-items:flex-start;padding:2px 2px 20px;border-bottom:1px solid var(--border)}
+.brand img{width:42px;height:42px;border:1px solid var(--border-soft);border-radius:5px;background:#fffefa;padding:3px}
+.brand strong{font-size:1.08rem;line-height:1.25;color:var(--text)}
+.brand span{color:var(--muted);font-size:.76rem;letter-spacing:.04em;text-transform:uppercase}
+.brand .icon-btn{color:var(--text)}
+.sidebar nav{gap:2px;padding:18px 0}
+.sidebar nav button{position:relative;border-radius:3px;padding:10px 10px 10px 14px;color:var(--muted);font-weight:600}
+.sidebar nav button::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;background:transparent}
+.sidebar nav button:hover{background:transparent;color:var(--text)}
+.sidebar nav button.active{background:transparent;color:var(--text);box-shadow:none}
+.sidebar nav button.active::before{background:var(--gold)}
+.sidebar nav button.active svg{color:var(--emerald)}
+.badge{border-radius:3px;background:#9f2d20;padding:1px 6px;font-size:.7rem}
+.side-foot{border-top:1px solid var(--border);padding-top:16px}
+.user-chip strong{font-family:var(--serif-soft);font-size:.98rem}
+.user-chip span{color:var(--muted);opacity:1}
+.demo-role{color:var(--muted)}
+.sidebar .btn.ghost{color:var(--text);border-color:var(--border);background:transparent}
+.scrim{background:rgba(18,53,42,.42)}
+
+/* Masthead and ruled tabs */
+.main{padding:24px 28px 92px}
+.topbar{border-bottom:1px solid var(--border);padding:0 0 14px;margin-bottom:18px}
+.topbar h1{font-size:1.65rem;line-height:1.15}
+.icon-btn{width:36px;height:36px;border-color:var(--border);border-radius:4px;background:transparent;box-shadow:none}
+.icon-btn:hover{border-color:var(--gold);color:var(--emerald)}
+.admin-banner{background:transparent;color:var(--text);border:0;border-bottom:3px double var(--border);border-radius:0;box-shadow:none;padding:0 0 16px;margin-bottom:0;align-items:flex-end}
+.admin-banner-title{font-size:clamp(1.45rem,3vw,2rem);line-height:1.15}
+.admin-banner-user{color:var(--muted);font-size:.84rem;margin-top:5px;opacity:1}
+.role-badge{background:transparent;color:var(--gold);border:0;border-bottom:1px solid var(--gold);border-radius:0;padding:2px 0;font-size:.72rem;letter-spacing:.1em}
+.admin-tabs{gap:22px;border-bottom:1px solid var(--border);padding:0;margin-bottom:20px;overflow-x:auto}
+.admin-tabs button{position:relative;border:0;border-radius:0;background:transparent;box-shadow:none;color:var(--muted);padding:11px 1px 10px;font-size:.86rem}
+.admin-tabs button::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:transparent}
+.admin-tabs button:hover{border-color:transparent;color:var(--text)}
+.admin-tabs button.active{background:transparent;color:var(--text)}
+.admin-tabs button.active::after{background:var(--gold)}
+.admin-tabs button.active svg{color:var(--emerald)}
+
+/* Ledger sections instead of floating dashboard cards */
+.page{gap:0}
+.card{background:transparent;border:0;border-top:1px solid var(--border);border-radius:0;box-shadow:none;padding:22px 0}
+.page>.card:first-child,.page>section.card:first-child{border-top:0;padding-top:4px}
+.grid{gap:0 28px}
+.grid .card{border-top:1px solid var(--border)}
+.card h3{font-size:1.12rem;margin-bottom:16px;color:var(--text)}
+.card h4{font-size:1rem}
+.stat span,.hero-balance span{color:var(--muted);font-size:.76rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.stat strong,.big-num{font-family:var(--serif-soft);font-weight:600;color:var(--text)}
+.stat strong{font-size:1.55rem}
+.big-num{font-size:2.35rem}
+.hero-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,.72fr);align-items:end;gap:28px;background:transparent;color:var(--text);border:0;border-bottom:1px solid var(--border);border-radius:0;box-shadow:none;padding:2px 0 24px;margin-bottom:6px}
+.hero-card.has-photo{grid-template-columns:minmax(0,1fr) minmax(220px,.8fr);grid-template-areas:"identity photo" "balance photo";align-items:end;min-height:0}
+.dashboard-identity{grid-area:identity;min-width:0}
+.dashboard-photo{grid-area:photo;width:100%;height:100%;min-height:190px;max-height:280px;object-fit:cover;border:1px solid var(--border);border-radius:5px;background:var(--surface2)}
+.hero-card h2{font-size:clamp(2rem,4.5vw,3.15rem);line-height:1.08;margin:7px 0 10px}
+.hero-card p{color:var(--muted);opacity:1;line-height:1.65;max-width:620px}
+.eyebrow{color:var(--gold);font-size:.7rem;letter-spacing:.14em}
+.hero-logo{width:46px;height:46px;border:1px solid var(--border-soft);border-radius:5px;background:#fffefa;padding:4px;margin-bottom:16px}
+.hero-balance{grid-area:balance;background:transparent;border:0;border-top:2px solid var(--gold);border-radius:0;padding:14px 0 0;min-width:0}
+.hero-balance strong{font-family:var(--serif-soft);font-size:clamp(1.8rem,3.5vw,2.55rem);font-weight:600;margin:5px 0 3px;color:var(--text)}
+.hero-balance small{color:var(--muted);opacity:1;line-height:1.55}
+.stack{gap:0}
+.stack .btn{justify-content:flex-start;border:0;border-bottom:1px solid var(--border-soft);border-radius:0;background:transparent;padding:10px 2px}
+.stack .btn:last-child{border-bottom:0}
+
+/* Controls and records */
+.btn{border-radius:4px;padding:9px 14px;font-weight:700;box-shadow:none}
+.btn.primary{background:var(--emerald);color:#fffdf7}
+html[data-theme="dark"] .btn.primary{background:#2f6b55;color:#fffdf7}
+.btn.primary:hover{background:#0a4c39}
+.btn.ghost{background:transparent;border-color:var(--border);color:var(--text)}
+.btn.ghost:hover{border-color:var(--gold);color:var(--emerald)}
+.sticky-actions{bottom:14px}
+.sticky-actions .btn{box-shadow:0 8px 22px rgba(63,48,20,.14);padding:12px 20px}
+.form-grid{gap:16px 20px}
+.fieldset{gap:0}
+label.check{background:transparent;border:0;border-bottom:1px solid var(--border-soft);border-radius:0;padding:10px 2px}
+label.check input[type="checkbox"]{width:38px;height:21px;flex-basis:38px;background:#d8cfb8}
+label.check input[type="checkbox"]::after{width:15px;height:15px;box-shadow:none}
+label.check input[type="checkbox"]:checked{background:var(--emerald)}
+label.check input[type="checkbox"]:checked::after{left:20px}
+.list-item{border:0;border-bottom:1px solid var(--border-soft);background:transparent;border-radius:0;padding:13px 0;margin:0}
+.list-item:last-child{border-bottom:0}
+.pill{border-radius:2px;background:transparent;border:1px solid var(--border);color:var(--muted);padding:1px 6px;font-size:.68rem;letter-spacing:.04em;text-transform:uppercase}
+.pill.on{background:transparent;border-color:color-mix(in srgb,var(--emerald) 45%,transparent);color:var(--emerald)}
+.poster-card img,.poster-placeholder{border-radius:5px;border:1px solid var(--border)}
+.poster-placeholder{background:var(--emerald-dark);color:#f7f3ea;font-family:var(--serif);font-weight:400}
+table{min-width:720px}
+th{border-bottom:1px solid var(--gold);color:var(--muted);font-size:.7rem;letter-spacing:.09em;padding:10px 10px 8px}
+td{border-bottom:1px solid var(--border-soft);padding:12px 10px}
+tbody tr:hover{background:color-mix(in srgb,var(--surface) 72%,transparent)}
+.income{color:var(--emerald)} .expense{color:var(--danger)}
+
+/* Notices, demo, toast */
+.notice,.demo-banner,.warn-banner,.error-banner{border-radius:4px;box-shadow:none;padding:11px 13px}
+.notice{background:var(--gold-soft);border:1px solid var(--border)}
+.demo-banner{background:var(--gold-soft);color:var(--text);border:1px solid var(--border);border-left:3px solid var(--gold);margin-bottom:18px;font-weight:600}
+.demo-banner code{background:transparent;color:var(--gold);border:1px solid var(--border);font-weight:700}
+.warn-banner{background:var(--gold-soft);color:#6d521d;border:1px solid var(--border);margin-bottom:18px}
+html[data-theme="dark"] .warn-banner{color:#e2c98e}
+.error-banner{background:var(--danger-soft);color:var(--danger);border:1px solid color-mix(in srgb,var(--danger) 28%,transparent);margin-bottom:18px}
+.toast{background:var(--emerald-dark);color:#f7f3ea;border:1px solid color-mix(in srgb,var(--gold) 55%,transparent);border-radius:4px;box-shadow:0 10px 28px rgba(18,53,42,.18);font-weight:600}
+
+/* Hero and logo settings */
+.hero-setting,.logo-setting{border:1px solid var(--border);background:var(--surface);border-radius:6px;padding:18px}
+.hero-setting strong{font-family:var(--serif-soft);font-size:1.05rem}
+.hero-preview{border:1px solid var(--border);border-radius:5px;background:#12352a;box-shadow:none}
+.hero-preview-empty{background:#12352a;color:#f7f3ea;font-family:var(--serif);font-weight:400}
+.hero-preview-overlay{padding:34px 16px 14px;background:linear-gradient(transparent,rgba(10,31,24,.9))}
+.hero-preview-overlay span{color:#d8bc7d;font-size:.68rem;letter-spacing:.13em}
+.hero-preview-overlay strong{font-family:var(--serif);font-weight:400;font-size:clamp(1.35rem,3.5vw,2rem)}
+.logo-preview{border-color:var(--border);border-radius:5px;background:#fffefa}
+
+/* Login as the cover of the board book */
+.login-wrap{background:var(--bg);padding:28px 18px}
+.login-card{width:min(520px,100%);background:var(--surface);border:1px solid var(--border);border-top:3px double var(--gold);border-radius:6px;box-shadow:0 18px 45px rgba(63,48,20,.09);padding:38px 42px 34px;gap:16px}
+.login-logo{width:52px;height:52px;margin:0 auto 2px}
+.login-kicker{text-align:center;color:var(--gold);font-size:.7rem;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
+.login-card h1{font-size:2.25rem;line-height:1.1;text-align:center}
+.login-card>p{text-align:center;line-height:1.65;max-width:420px;margin:0 auto}
+.role-guide{gap:0;border-top:1px solid var(--border);border-bottom:1px solid var(--border);margin:8px 0 4px}
+.role-card{border:0;border-bottom:1px solid var(--border-soft);background:transparent;border-radius:0;padding:11px 2px}
+.role-card:last-child{border-bottom:0}
+.role-card strong{font-family:var(--serif-soft);font-size:.98rem}
+.status-badge{border-radius:2px;background:transparent;border:1px solid var(--border);color:var(--muted);padding:2px 6px;letter-spacing:.05em;text-transform:uppercase}
+.login-card .btn.primary{margin-top:4px;padding:12px 16px}
+.demo-link{text-align:center;font-size:.88rem}
+.center-screen h1{font-size:2rem}
+.card-screen{max-width:620px}
+
+/* A4 poster and mobile navigation */
+.a4-poster{background:#fffdf7;color:#12352a;border-color:var(--border);box-shadow:0 12px 34px rgba(63,48,20,.09)}
+.a4-head{border-bottom:2px solid var(--gold)}
+.a4-head span{color:var(--gold)}
+.a4-head h2{font-size:2.15rem}
+.a4-poster>h3{font-family:var(--serif);font-weight:400}
+.a4-qr.placeholder{border:1px dashed var(--gold);border-radius:5px;color:var(--emerald)}
+.a4-url{color:var(--emerald)}
+.bottom-nav{border-radius:6px;box-shadow:0 10px 28px rgba(63,48,20,.13)}
+.bottom-nav button{position:relative;border-radius:3px}
+.bottom-nav button::before{content:"";position:absolute;top:-7px;left:24%;right:24%;height:2px;background:transparent}
+.bottom-nav button.active{background:transparent;color:var(--text)}
+.bottom-nav button.active::before{background:var(--gold)}
+.bottom-nav button.active svg{color:var(--emerald)}
+
+@media(max-width:900px){
+  .hero-card,.hero-card.has-photo{grid-template-columns:1fr;grid-template-areas:"identity" "photo" "balance"}
+  .dashboard-photo{min-height:170px;max-height:240px}
+}
+@media(max-width:760px){
+  .sidebar{width:min(82vw,286px);box-shadow:18px 0 42px rgba(18,53,42,.16)}
+  .main{padding:18px 16px 96px}
+  .topbar h1{font-size:1.45rem}
+  .admin-banner{align-items:flex-start}
+  .admin-tabs{gap:18px}
+  .card{padding:20px 0}
+  .hero-card{padding-bottom:22px}
+  .login-card{padding:30px 22px 26px}
+  .login-card h1{font-size:1.95rem}
+  .bottom-nav{left:8px;right:8px;bottom:8px}
+}
+@media print{
+  .admin-banner,.admin-tabs{display:none!important}
+  .a4-poster{box-shadow:none;border:0}
+}

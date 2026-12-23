@@ -352,13 +352,14 @@ function Login({ error, onError }: { error: string; onError: (s: string) => void
     <div className="login-wrap">
       <form className="login-card" onSubmit={submit}>
         <img src="/icon.svg" alt="" className="login-logo" />
-        <h1>⚙️ Panel Pengurus BKM</h1>
+        <span className="login-kicker">Buku Pengurus Masjid</span>
+        <h1>Panel Pengurus</h1>
         <p className="muted">Masuk dengan email dan password akun pengurus yang sudah dibuatkan admin/koordinator. Hak akses mengikuti jabatan akun Anda.</p>
         <div className="role-guide" aria-label="Penjelasan hak akses pengurus">
-          <div className="role-card"><div><strong>👑 Ketua / Admin</strong><div className="muted">Semua akses + Poster A4 & Log</div></div><span className="status-badge green">Admin</span></div>
-          <div className="role-card"><div><strong>📣 Humas & Media</strong><div className="muted">Profil, poster, TV, jadwal & Jumat</div></div><span className="status-badge green">Humas</span></div>
-          <div className="role-card"><div><strong>💰 Bendahara</strong><div className="muted">Kas, verifikasi infaq & CSV</div></div><span className="status-badge yellow">Bendahara</span></div>
-          <div className="role-card"><div><strong>🎬 Remaja Masjid</strong><div className="muted">Kirim draft poster & agenda</div></div><span className="status-badge yellow">Remaja</span></div>
+          <div className="role-card"><div><strong>Ketua / Admin</strong><div className="muted">Semua akses, poster A4, dan log</div></div><span className="status-badge">Admin</span></div>
+          <div className="role-card"><div><strong>Humas & Media</strong><div className="muted">Profil, poster, TV, jadwal, dan Jumat</div></div><span className="status-badge">Humas</span></div>
+          <div className="role-card"><div><strong>Bendahara</strong><div className="muted">Kas, verifikasi infaq, dan CSV</div></div><span className="status-badge">Bendahara</span></div>
+          <div className="role-card"><div><strong>Remaja Masjid</strong><div className="muted">Mengirim draft poster dan agenda</div></div><span className="status-badge">Remaja</span></div>
         </div>
         {error && <div className="error-banner"><AlertTriangle size={16} /> {error}</div>}
         <label>Email<input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="pengurus@email.id" /></label>
@@ -378,13 +379,14 @@ function Dashboard({ ctx }: { ctx: Ctx }) {
   const pendingCount = d.pending.filter((p) => p.status === 'pending').length;
   return (
     <div className="page">
-      <section className={`hero-card ${d.config.profile.photoUrl ? 'has-photo' : ''}`} style={d.config.profile.photoUrl ? { backgroundImage: `linear-gradient(90deg, rgba(7,61,46,.92), rgba(13,92,70,.72)), url(${d.config.profile.photoUrl})` } : undefined}>
-        <div>
+      <section className={`hero-card ${d.config.profile.photoUrl ? 'has-photo' : ''}`}>
+        <div className="dashboard-identity">
           {d.config.profile.logoUrl && <img className="hero-logo" src={d.config.profile.logoUrl} alt="" onError={(e) => { e.currentTarget.style.display = 'none'; }} />}
           <span className="eyebrow">Assalamu’alaikum, pengurus</span>
           <h2>{d.config.profile.name}</h2>
           <p>{d.config.isExampleData ? 'Masih memakai data contoh. Lengkapi identitas, rekening, dan QRIS lewat Pengaturan Masjid.' : d.config.profile.tagline}</p>
         </div>
+        {d.config.profile.photoUrl && <img className="dashboard-photo" src={d.config.profile.photoUrl} alt="" onError={(e) => { e.currentTarget.style.display = 'none'; }} />}
         <div className="hero-balance"><span>Total saldo kas</span><strong>{rupiah(summary.totalBalance)}</strong><small>Bulan ini masuk {rupiah(summary.monthIncome)} · keluar {rupiah(summary.monthExpense)}</small></div>
       </section>
 
