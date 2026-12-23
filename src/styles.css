@@ -338,17 +338,18 @@ a{color:var(--emerald);text-decoration-color:color-mix(in srgb,var(--gold) 65%,t
 .stat strong,.big-num{font-family:var(--serif-soft);font-weight:600;color:var(--text)}
 .stat strong{font-size:1.55rem}
 .big-num{font-size:2.35rem}
-.hero-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,.72fr);align-items:end;gap:28px;background:transparent;color:var(--text);border:0;border-bottom:1px solid var(--border);border-radius:0;box-shadow:none;padding:2px 0 24px;margin-bottom:6px}
-.hero-card.has-photo{grid-template-columns:minmax(0,1fr) minmax(220px,.8fr);grid-template-areas:"identity photo" "balance photo";align-items:end;min-height:0}
-.dashboard-identity{grid-area:identity;min-width:0}
-.dashboard-photo{grid-area:photo;width:100%;height:100%;min-height:190px;max-height:280px;object-fit:cover;border:1px solid var(--border);border-radius:5px;background:var(--surface2)}
-.hero-card h2{font-size:clamp(2rem,4.5vw,3.15rem);line-height:1.08;margin:7px 0 10px}
-.hero-card p{color:var(--muted);opacity:1;line-height:1.65;max-width:620px}
-.eyebrow{color:var(--gold);font-size:.7rem;letter-spacing:.14em}
-.hero-logo{width:46px;height:46px;border:1px solid var(--border-soft);border-radius:5px;background:#fffefa;padding:4px;margin-bottom:16px}
-.hero-balance{grid-area:balance;background:transparent;border:0;border-top:2px solid var(--gold);border-radius:0;padding:14px 0 0;min-width:0}
-.hero-balance strong{font-family:var(--serif-soft);font-size:clamp(1.8rem,3.5vw,2.55rem);font-weight:600;margin:5px 0 3px;color:var(--text)}
-.hero-balance small{color:var(--muted);opacity:1;line-height:1.55}
+.hero-card{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(240px,.65fr);grid-template-areas:"identity balance";align-items:start;column-gap:36px;row-gap:22px;background:transparent;color:var(--text);border:0;border-bottom:1px solid var(--border);border-radius:0;box-shadow:none;padding:2px 0 24px;margin-bottom:6px}
+.hero-card.has-photo{grid-template-columns:minmax(0,1.15fr) minmax(240px,.85fr);grid-template-areas:"identity photo" "balance photo";align-items:start;min-height:0}
+.dashboard-identity{grid-area:identity;display:flex;flex-direction:column;align-items:flex-start;min-width:0;overflow-wrap:anywhere}
+.dashboard-photo{grid-area:photo;display:block;width:100%;height:100%;min-height:210px;max-height:300px;align-self:stretch;object-fit:cover;border:1px solid var(--border);border-radius:5px;background:var(--surface2)}
+.hero-card h2{font-size:clamp(2rem,4.5vw,3.15rem);line-height:1.12;margin:7px 0 10px;overflow-wrap:anywhere}
+.hero-card p{color:var(--muted);opacity:1;line-height:1.65;max-width:620px;overflow-wrap:anywhere}
+.eyebrow{display:block;color:var(--gold);font-size:.7rem;letter-spacing:.14em;line-height:1.5}
+.hero-logo{width:46px;height:46px;flex:0 0 auto;border:1px solid var(--border-soft);border-radius:5px;background:#fffefa;padding:4px;margin-bottom:16px}
+.hero-balance{grid-area:balance;align-self:start;background:transparent;border:0;border-top:2px solid var(--gold);border-radius:0;padding:14px 0 0;min-width:0;overflow-wrap:anywhere}
+.hero-balance span,.hero-balance strong,.hero-balance small{display:block}
+.hero-balance strong{font-family:var(--serif-soft);font-size:clamp(1.8rem,3.5vw,2.55rem);line-height:1.15;font-weight:600;margin:5px 0 3px;color:var(--text);overflow-wrap:anywhere}
+.hero-balance small{color:var(--muted);opacity:1;line-height:1.55;overflow-wrap:anywhere}
 .stack{gap:0}
 .stack .btn{justify-content:flex-start;border:0;border-bottom:1px solid var(--border-soft);border-radius:0;background:transparent;padding:10px 2px}
 .stack .btn:last-child{border-bottom:0}
@@ -434,8 +435,10 @@ html[data-theme="dark"] .warn-banner{color:#e2c98e}
 .bottom-nav button.active svg{color:var(--emerald)}
 
 @media(max-width:900px){
-  .hero-card,.hero-card.has-photo{grid-template-columns:1fr;grid-template-areas:"identity" "photo" "balance"}
-  .dashboard-photo{min-height:170px;max-height:240px}
+  .hero-card{grid-template-columns:minmax(0,1fr);grid-template-areas:"identity" "balance";row-gap:20px}
+  .hero-card.has-photo{grid-template-columns:minmax(0,1fr);grid-template-areas:"identity" "photo" "balance";row-gap:20px}
+  .dashboard-photo{height:auto;aspect-ratio:16/10;min-height:170px;max-height:240px}
+  .hero-balance{width:auto}
 }
 @media(max-width:760px){
   .sidebar{width:min(82vw,286px);box-shadow:18px 0 42px rgba(18,53,42,.16)}

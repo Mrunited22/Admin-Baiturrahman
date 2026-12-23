@@ -116,7 +116,7 @@ export default function App() {
       const base = `mosques/${MOSQUE_ID}`;
       const readCol = async <T,>(name: string): Promise<T[]> => {
         try {
-          const snap = await getDocs(collection(db!, `${base}/${name}`));
+          const snap = await getDocs(query(collection(db!, `${base}/${name}`), where('mosqueId', '==', MOSQUE_ID)));
           return snap.docs.map((d) => ({ id: d.id, ...(d.data() as object) }) as T);
         } catch { return []; }
       };
