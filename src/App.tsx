@@ -37,6 +37,98 @@ const errMsg = (e: unknown) => {
   return e instanceof Error ? e.message : 'Terjadi kesalahan.';
 };
 const validUrl = (s: string) => !s || /^https?:\/\/[^\s]+$/i.test(s.trim());
+const IMAGE_LIMITS = { hero: 360000, logo: 120000, qris: 220000, poster: 420000 } as const;
+const isUploadedImage = (s: string) => s.startsWith('data:image/');
+const validImageSource = (s: string, maxLength: number) => {
+  const value = s.trim();
+  return !value || (value.length <= maxLength && (
+    /^https?:\/\/[^\s]+$/i.test(value)
+    || /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value)
+  ));
+};
+
+type ImageUploadOptions = {
+  maxWidth: number;
+  maxHeight: number;
+  maxLength: number;
+  preserveAlpha?: boolean;
+};
+
+async function imageFileToDataUrl(file: File, options: ImageUploadOptions): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error('File yang dipilih bukan gambar. Pilih foto JPG, PNG, atau WebP.');
+  if (file.size > 20 * 1024 * 1024) throw new Error('Foto terlalu besar. Pilih foto di bawah 20 MB.');
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('Foto tidak bisa dibaca. Coba foto JPG atau PNG lain.'));
+      img.src = objectUrl;
+    });
+    if (!image.naturalWidth || !image.naturalHeight) throw new Error('Ukuran foto tidak terbaca. Coba foto lain.');
+
+    let scale = Math.min(1, options.maxWidth / image.naturalWidth, options.maxHeight / image.naturalHeight);
+    const usePng = Boolean(options.preserveAlpha && /png|webp/i.test(file.type));
+    let quality = 0.86;
+    let result = '';
+
+    for (let attempt = 0; attempt < 14; attempt += 1) {
+      const width = Math.max(1, Math.round(image.naturalWidth * scale));
+      const height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Browser tidak bisa memproses foto ini.');
+      if (!usePng) {
+        context.fillStyle = '#ffffff';
+        context.fillRect(0, 0, width, height);
+      }
+      context.drawImage(image, 0, 0, width, height);
+      result = usePng ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', quality);
+      if (result.length <= options.maxLength) return result;
+      if (!usePng && quality > 0.52) quality -= 0.08;
+      else scale *= 0.82;
+    }
+    throw new Error('Foto masih terlalu besar setelah dikompres. Coba foto yang lebih sederhana atau lebih kecil.');
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function ImageUploadButton({ label, options, onChange, onError }: {
+  label: string;
+  options: ImageUploadOptions;
+  onChange: (dataUrl: string) => void;
+  onError: (error: unknown) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <>
+      <button type="button" className="btn primary small" disabled={busy} onClick={() => inputRef.current?.click()}>
+        <Upload size={15} /> {busy ? 'Memproses foto…' : label}
+      </button>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (!file) return;
+          setBusy(true);
+          void imageFileToDataUrl(file, options)
+            .then(onChange)
+            .catch(onError)
+            .finally(() => setBusy(false));
+        }}
+      />
+    </>
+  );
+}
 
 const emptyPortalContent = (): Required<PortalContent> => ({
   announcement: '',
@@ -579,6 +671,7 @@ function ConfigPage({ ctx }: { ctx: Ctx }) {
   const [busy, setBusy] = useState(false);
   const [heroPreviewError, setHeroPreviewError] = useState(false);
   const [logoPreviewError, setLogoPreviewError] = useState(false);
+  const [qrisPreviewError, setQrisPreviewError] = useState(false);
   const readOnly = ctx.role === 'bendahara';
   useEffect(() => {
     const next = withPortalContent(structuredClone(ctx.data!.config));
@@ -605,8 +698,12 @@ function ConfigPage({ ctx }: { ctx: Ctx }) {
     if (!form.profile.name.trim()) return ctx.fail(new Error('Nama masjid wajib diisi.'));
     if (form.location.latitude < -90 || form.location.latitude > 90) return ctx.fail(new Error('Latitude harus antara -90 dan 90.'));
     if (form.location.longitude < -180 || form.location.longitude > 180) return ctx.fail(new Error('Longitude harus antara -180 dan 180.'));
-    const urls = [form.profile.mapsUrl, form.profile.logoUrl, form.profile.photoUrl, form.finance.qrisImageUrl];
-    if (urls.some((u) => !validUrl(u))) return ctx.fail(new Error('Ada URL yang tidak valid. Gunakan alamat diawali http:// atau https://.'));
+    if (!validUrl(form.profile.mapsUrl)) return ctx.fail(new Error('Link Google Maps tidak valid. Gunakan alamat diawali http:// atau https://.'));
+    if (!validImageSource(form.profile.photoUrl, IMAGE_LIMITS.hero)
+      || !validImageSource(form.profile.logoUrl, IMAGE_LIMITS.logo)
+      || !validImageSource(form.finance.qrisImageUrl, IMAGE_LIMITS.qris)) {
+      return ctx.fail(new Error('Ada gambar yang tidak valid atau terlalu besar. Upload ulang dari HP atau gunakan URL gambar https://.'));
+    }
     let nextForm: MosqueConfig;
     try {
       const content = normalizePortalContent(form.content);
@@ -668,33 +765,51 @@ function ConfigPage({ ctx }: { ctx: Ctx }) {
               <div className="row-between">
                 <div>
                   <strong>Foto Hero Masjid</strong>
-                  <p className="muted small">Foto utama yang tampil besar di beranda portal jamaah. Tempel URL gambar; upload langsung menyusul.</p>
+                  <p className="muted small">Foto utama yang tampil besar di beranda portal jamaah. Upload langsung dari HP atau tempel URL gambar.</p>
                 </div>
                 {form.profile.photoUrl && <button type="button" className="btn ghost small danger-text" onClick={() => { set('profile.photoUrl', ''); setHeroPreviewError(false); }}><Trash2 size={15} /> Hapus foto</button>}
               </div>
               <div className="hero-preview">
-                {form.profile.photoUrl && validUrl(form.profile.photoUrl) && !heroPreviewError
+                {form.profile.photoUrl && validImageSource(form.profile.photoUrl, IMAGE_LIMITS.hero) && !heroPreviewError
                   ? <img src={form.profile.photoUrl} alt="Pratinjau foto hero masjid" onError={() => setHeroPreviewError(true)} />
-                  : <div className="hero-preview-empty"><ImageIcon size={34} /><span>{form.profile.photoUrl ? 'Gambar belum bisa dimuat. Periksa URL-nya.' : 'Belum ada foto hero'}</span></div>}
+                  : <div className="hero-preview-empty"><ImageIcon size={34} /><span>{form.profile.photoUrl ? 'Gambar belum bisa dimuat. Upload ulang atau periksa URL-nya.' : 'Belum ada foto hero'}</span></div>}
                 <div className="hero-preview-overlay">
                   <span>Portal Jamaah</span>
                   <strong>{form.profile.name || 'Nama Masjid'}</strong>
                   <small>{form.profile.tagline || 'Foto hero tampil di sini'}</small>
                 </div>
               </div>
-              <label>URL Foto Hero Masjid
-                <input type="url" inputMode="url" value={form.profile.photoUrl} onChange={(e) => { set('profile.photoUrl', e.target.value); setHeroPreviewError(false); }} placeholder="https://…/foto-masjid.jpg" />
+              <div className="row-actions">
+                <ImageUploadButton
+                  label="Upload foto dari HP"
+                  options={{ maxWidth: 1280, maxHeight: 720, maxLength: IMAGE_LIMITS.hero }}
+                  onChange={(dataUrl) => { set('profile.photoUrl', dataUrl); setHeroPreviewError(false); }}
+                  onError={ctx.fail}
+                />
+                {isUploadedImage(form.profile.photoUrl) && <span className="pill on">Foto dari HP terpasang</span>}
+              </div>
+              <label>Atau URL Foto Hero Masjid
+                <input type="url" inputMode="url" value={isUploadedImage(form.profile.photoUrl) ? '' : form.profile.photoUrl} onChange={(e) => { set('profile.photoUrl', e.target.value); setHeroPreviewError(false); }} placeholder={isUploadedImage(form.profile.photoUrl) ? 'Foto dari HP sudah terpasang' : 'https://…/foto-masjid.jpg'} />
               </label>
-              <p className="muted small">Disarankan foto landscape rasio 16:9, misalnya 1600 × 900 piksel. Bagian tengah foto tetap terlihat saat dipotong di HP dan TV.</p>
+              <p className="muted small">Foto dari HP otomatis dikompres. Disarankan foto landscape/mendatar; bagian tengah foto tetap terlihat saat dipotong di HP dan TV. Jangan lupa tekan Simpan pengaturan.</p>
             </div>
             <div className="wide logo-setting">
               <div className="logo-preview">
-                {form.profile.logoUrl && validUrl(form.profile.logoUrl) && !logoPreviewError
+                {form.profile.logoUrl && validImageSource(form.profile.logoUrl, IMAGE_LIMITS.logo) && !logoPreviewError
                   ? <img src={form.profile.logoUrl} alt="Pratinjau logo masjid" onError={() => setLogoPreviewError(true)} />
                   : <img src="/icon.svg" alt="" />}
               </div>
-              <label>URL logo masjid
-                <input type="url" inputMode="url" value={form.profile.logoUrl} onChange={(e) => { set('profile.logoUrl', e.target.value); setLogoPreviewError(false); }} placeholder="https://…/logo-masjid.png (tempel URL gambar; upload langsung menyusul)" />
+              <div className="row-actions">
+                <ImageUploadButton
+                  label="Upload logo dari HP"
+                  options={{ maxWidth: 512, maxHeight: 512, maxLength: IMAGE_LIMITS.logo, preserveAlpha: true }}
+                  onChange={(dataUrl) => { set('profile.logoUrl', dataUrl); setLogoPreviewError(false); }}
+                  onError={ctx.fail}
+                />
+                {isUploadedImage(form.profile.logoUrl) && <span className="pill on">Logo dari HP terpasang</span>}
+              </div>
+              <label>Atau URL logo masjid
+                <input type="url" inputMode="url" value={isUploadedImage(form.profile.logoUrl) ? '' : form.profile.logoUrl} onChange={(e) => { set('profile.logoUrl', e.target.value); setLogoPreviewError(false); }} placeholder={isUploadedImage(form.profile.logoUrl) ? 'Logo dari HP sudah terpasang' : 'https://…/logo-masjid.png'} />
               </label>
               {form.profile.logoUrl && <button type="button" className="btn ghost small danger-text" onClick={() => { set('profile.logoUrl', ''); setLogoPreviewError(false); }}><Trash2 size={15} /> Hapus logo</button>}
             </div>
@@ -738,7 +853,27 @@ function ConfigPage({ ctx }: { ctx: Ctx }) {
                 const funds = structuredClone(form.finance.funds); funds[i].openingBalance = num(e.target.value); set('finance.funds', funds);
               }} /></label>
             ))}
-            <label>URL gambar QRIS<input value={form.finance.qrisImageUrl} onChange={(e) => set('finance.qrisImageUrl', e.target.value)} placeholder="https://… (upload menyusul)" /></label>
+            <div className="wide logo-setting">
+              <div className="logo-preview">
+                {form.finance.qrisImageUrl && validImageSource(form.finance.qrisImageUrl, IMAGE_LIMITS.qris) && !qrisPreviewError
+                  ? <img src={form.finance.qrisImageUrl} alt="Pratinjau QRIS masjid" onError={() => setQrisPreviewError(true)} />
+                  : <QrCode size={42} aria-hidden="true" />}
+              </div>
+              <div className="row-actions">
+                <ImageUploadButton
+                  label="Upload QRIS dari HP"
+                  options={{ maxWidth: 1000, maxHeight: 1000, maxLength: IMAGE_LIMITS.qris, preserveAlpha: true }}
+                  onChange={(dataUrl) => { set('finance.qrisImageUrl', dataUrl); setQrisPreviewError(false); }}
+                  onError={ctx.fail}
+                />
+                {isUploadedImage(form.finance.qrisImageUrl) && <span className="pill on">QRIS dari HP terpasang</span>}
+                {form.finance.qrisImageUrl && <button type="button" className="btn ghost small danger-text" onClick={() => { set('finance.qrisImageUrl', ''); setQrisPreviewError(false); }}><Trash2 size={15} /> Hapus QRIS</button>}
+              </div>
+              <label>Atau URL gambar QRIS
+                <input type="url" inputMode="url" value={isUploadedImage(form.finance.qrisImageUrl) ? '' : form.finance.qrisImageUrl} onChange={(e) => { set('finance.qrisImageUrl', e.target.value); setQrisPreviewError(false); }} placeholder={isUploadedImage(form.finance.qrisImageUrl) ? 'QRIS dari HP sudah terpasang' : 'https://…/qris-masjid.png'} />
+              </label>
+              <p className="muted small">Gunakan gambar QRIS resmi yang tajam dan tidak terpotong. Periksa nama merchant sebelum simpan.</p>
+            </div>
             <label>Nama merchant QRIS<input value={form.finance.qrisMerchantName} onChange={(e) => set('finance.qrisMerchantName', e.target.value)} /></label>
           </div>
           <h4>Rekening bank</h4>
@@ -844,7 +979,7 @@ function PosterPage({ ctx }: { ctx: Ctx }) {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validUrl(form.imageUrl) || !validUrl(form.linkUrl)) return ctx.fail(new Error('URL gambar/link tidak valid.'));
+    if (!validImageSource(form.imageUrl, IMAGE_LIMITS.poster) || !validUrl(form.linkUrl)) return ctx.fail(new Error('Gambar poster tidak valid/terlalu besar atau link tujuan tidak valid.'));
     const item = { ...form, id: form.id || uid(), isActive: ctx.role === 'remaja' ? false : form.isActive };
     try {
       await ctx.saveItem('banners', item, !editing, `Poster “${item.title}”`);
@@ -870,7 +1005,27 @@ function PosterPage({ ctx }: { ctx: Ctx }) {
         <form className="form-grid" onSubmit={submit}>
           <label>Judul<input required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
           <label>Subjudul<input value={form.subtitle} onChange={(e) => setForm({ ...form, subtitle: e.target.value })} /></label>
-          <label>URL gambar 16:9<input value={form.imageUrl} onChange={(e) => setForm({ ...form, imageUrl: e.target.value })} placeholder="https://… (upload Cloudinary menyusul)" /></label>
+          <div className="wide hero-setting">
+            <div className="hero-preview">
+              {form.imageUrl && validImageSource(form.imageUrl, IMAGE_LIMITS.poster)
+                ? <img src={form.imageUrl} alt="Pratinjau poster" />
+                : <div className="hero-preview-empty"><ImageIcon size={34} /><span>Belum ada gambar poster</span></div>}
+            </div>
+            <div className="row-actions">
+              <ImageUploadButton
+                label="Upload poster dari HP"
+                options={{ maxWidth: 1280, maxHeight: 720, maxLength: IMAGE_LIMITS.poster }}
+                onChange={(dataUrl) => setForm((current) => ({ ...current, imageUrl: dataUrl }))}
+                onError={ctx.fail}
+              />
+              {isUploadedImage(form.imageUrl) && <span className="pill on">Poster dari HP terpasang</span>}
+              {form.imageUrl && <button type="button" className="btn ghost small danger-text" onClick={() => setForm({ ...form, imageUrl: '' })}><Trash2 size={15} /> Hapus gambar</button>}
+            </div>
+            <label>Atau URL gambar poster
+              <input type="url" inputMode="url" value={isUploadedImage(form.imageUrl) ? '' : form.imageUrl} onChange={(e) => setForm({ ...form, imageUrl: e.target.value })} placeholder={isUploadedImage(form.imageUrl) ? 'Poster dari HP sudah terpasang' : 'https://…/poster.jpg'} />
+            </label>
+            <p className="muted small">Poster dari HP otomatis dikompres. Foto landscape/mendatar paling pas untuk portal dan TV.</p>
+          </div>
           <label>Link tujuan<input value={form.linkUrl} onChange={(e) => setForm({ ...form, linkUrl: e.target.value })} placeholder="https://…" /></label>
           <label>Mulai tampil<input type="date" value={form.startsAt} onChange={(e) => setForm({ ...form, startsAt: e.target.value })} /></label>
           <label>Berhenti tampil<input type="date" value={form.endsAt} onChange={(e) => setForm({ ...form, endsAt: e.target.value })} /></label>

@@ -459,3 +459,16 @@ html[data-theme="dark"] .warn-banner{color:#e2c98e}
 
 .pipe-editor textarea{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.86rem;line-height:1.55}
 .editor-help{margin-top:6px}
+
+/* Upload gambar langsung dari HP */
+.logo-setting{grid-template-columns:76px minmax(0,1fr);align-items:center}
+.logo-setting>.row-actions{align-self:center}
+.logo-setting>label,.logo-setting>.muted{grid-column:2}
+.logo-setting>.btn{grid-column:2;justify-self:start}
+.hero-setting>.row-actions{margin-top:2px}
+@media(max-width:560px){
+  .logo-setting{grid-template-columns:64px minmax(0,1fr);padding:14px}
+  .logo-setting>label,.logo-setting>.muted,.logo-setting>.btn{grid-column:1/-1}
+  .logo-setting .row-actions .btn{width:100%;justify-content:center}
+  .hero-setting .row-actions .btn{width:100%;justify-content:center}
+}
