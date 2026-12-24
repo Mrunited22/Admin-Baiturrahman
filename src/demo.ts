@@ -4,10 +4,10 @@ export const exampleConfig: MosqueConfig = {
   mosqueId: 'masjid-pilot',
   isExampleData: true,
   profile: {
-    name: 'Masjid Contoh', tagline: 'Data contoh — ganti melalui aplikasi admin',
+    name: 'Masjid Contoh', tagline: 'Data contoh',
     address: 'Jl. Contoh No. 1, Makassar', city: 'Makassar', province: 'Sulawesi Selatan',
     mapsUrl: '', logoUrl: '', photoUrl: '', whatsappHumas: '',
-    history: 'Sejarah masjid akan diisi melalui aplikasi admin.',
+    history: 'Data contoh.',
   },
   location: { latitude: -5.1477, longitude: 119.4327, timezone: 'Asia/Makassar', prayerCityId: null },
   prayer: {
@@ -70,11 +70,11 @@ export function demoData(): AdminData {
       { id: 'demo-pending-2', mosqueId: 'masjid-pilot', donorName: 'Keluarga Contoh', amount: 500000, fundId: 'sosial', method: 'transfer', transferDate: iso(today), proofUrl: '', note: 'Untuk santunan (contoh)', status: 'pending' },
     ],
     memberships: [
-      { id: 'demo-admin_masjid-pilot', uid: 'demo-admin', mosqueId: 'masjid-pilot', email: 'admin@contoh.id', displayName: 'Admin Contoh', role: 'admin', isActive: true },
+      { id: 'demo_masjid-pilot', uid: 'demo', mosqueId: 'masjid-pilot', email: 'demo@contoh.id', displayName: 'Admin Contoh', role: 'admin', isActive: true },
       { id: 'demo-bendahara_masjid-pilot', uid: 'demo-bendahara', mosqueId: 'masjid-pilot', email: 'bendahara@contoh.id', displayName: 'Bendahara Contoh', role: 'bendahara', isActive: true },
     ],
     auditLogs: [
-      { id: 'demo-log-1', mosqueId: 'masjid-pilot', action: 'demo', entity: 'system', entityId: '-', detail: 'Mode demo dibuka', actorUid: 'demo', actorEmail: 'demo@contoh.id' },
+      { id: 'demo-log-1', mosqueId: 'masjid-pilot', action: 'demo', entity: 'system', entityId: '-', detail: 'Mode demo', actorUid: 'demo', actorEmail: 'demo@contoh.id' },
     ],
   };
 }

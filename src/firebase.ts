@@ -4,7 +4,7 @@ import { initializeFirestore, type Firestore } from 'firebase/firestore';
 
 export const MOSQUE_ID = import.meta.env.VITE_MOSQUE_ID || 'masjid-pilot';
 
-const firebaseConfig = {
+export const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
