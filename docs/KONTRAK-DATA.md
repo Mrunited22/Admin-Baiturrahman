@@ -1,6 +1,8 @@
 # Kontrak Data Aplikasi Masjid Pilot
 
-Status: dikunci koordinator, 23 Desember 2026 WITA.
+Status: dikunci koordinator 23 Desember 2026 WITA; disinkronkan integrasi
+Agen A/B/C/D 24 Desember 2026 WITA. Salinan root, `admin/docs/`, dan
+`portal/docs/` identik.
 
 ## Prinsip
 
@@ -57,8 +59,16 @@ Bentuk mengikuti `config-contoh-masjid.json` dengan tambahan:
   prayer: { calculationMethod, hijriAdjustmentDays, offsetsMinutes, iqamahMinutes, quietScreenMinutes }
   finance: { funds: [{id,name,openingBalance}], bankAccounts: [{id,bank,accountNumber,accountName}], qrisImageUrl, qrisMerchantName }
   features: Record<string, boolean>
+  featuresVersion?: number // >=1: flag eksplisit pilihan admin (lihat bawah)
+  content?: { announcement, hadith, youtubeVideos, services, lostItems,
+              donationItems, renovation, ambulancePhone }
   tv: { runningText, posterDurationSeconds, showCashBalance, showQrPortal }
-  theme: { preset, defaultMode }
+  theme: {
+    // Hanya pilihan jadi (rules menolak preset bebas agar kontras aman):
+    preset: 'zamrud'|'navy-emas'|'teal'|'coklat-hangat'|'ungu-lembut'
+      |'emerald-gold', // legacy config/seed lama, tampil sebagai zamrud
+    defaultMode: 'light'|'dark'|'system'
+  }
   boardMembers: [{id,name,role}]
   facilities: string[]
   updatedAt?: Timestamp
@@ -78,11 +88,19 @@ Path: `mosques/{mosqueId}/meta/dashboard_summary`
   monthIncome: number
   monthExpense: number
   pendingInfaqCount: number
-  updatedAt?: Timestamp
+  monthKey?: string // YYYY-MM, bulan milik monthIncome/monthExpense
+  openingBalances?: { operasional, pembangunan, sosial }
+  version?: number // 2
+  updatedAt?: Timestamp // wajib serverTimestamp() dari penulis
+  updatedBy?: string // bila ditulis wajib UID penulis, bukan penulis lama
 }
 ```
 
 Summary adalah cache tampilan. Transaksi asli tetap sumber kebenaran.
+Admin menggesernya **delta** di dalam `runTransaction` (baca summary
+terbaru), bukan hitung ulang dari daftar lokal; hitung penuh hanya benih
+bila dokumen belum ada dan daftar utuh. Bulan berganti: total bulan
+direset; portal/admin tidak menampilkan total bulan lama sebagai bulan ini.
 
 ## Banner
 
@@ -124,6 +142,7 @@ Summary adalah cache tampilan. Transaksi asli tetap sumber kebenaran.
   amount: number,
   category: string,
   description: string,
+  publicDescription?: string, // keterangan jamaah, maks 500
   date: 'YYYY-MM-DD',
   method: 'cash'|'transfer'|'qris'|'other',
   source: 'manual'|'infaq',
@@ -131,8 +150,8 @@ Summary adalah cache tampilan. Transaksi asli tetap sumber kebenaran.
   donorName?: string,
   proofUrl?: string,
   status: 'posted'|'void',
-  voidReason?: string,
-  createdAt, updatedAt, createdBy
+  voidReason?: string, // maks 500
+  createdAt, updatedAt, createdBy, updatedBy?
 }
 ```
 
@@ -174,10 +193,30 @@ Path: `memberships/{uid}_{mosqueId}`
 }
 ```
 
-- `admin`: semua modul dan akun.
-- `bendahara`: kas, infaq, laporan; baca config.
-- `humas`: config profil, banner, event, petugas, TV; baca kas publik.
-- `remaja`: draft banner/event; tidak mengubah kas/config sensitif.
+- `admin`: semua modul dan akun, termasuk `finance` config.
+- `bendahara`: kas, infaq, laporan, summary; config hanya baca. Menu
+  Video/Foto & Tema/Jadwal/Poster/Layanan/Pengurus tidak untuk bendahara
+  dan rules menolak semua tulis config oleh bendahara.
+- `humas`: config profil/tema/TV/konten (termasuk Video), banner, event,
+  petugas; baca kas publik. `finance` config, transaksi asli, pending
+  infaq, dan summary ditolak rules untuk humas.
+- `remaja`: hanya draft banner (poster) dan event (agenda/jadwal kegiatan)
+  milik sendiri dalam keadaan `isActive: false`. Remaja tidak bisa
+  mengaktifkan, mengedit/menonaktifkan yang sudah tayang, mengedit draft
+  orang lain, atau menghapus; admin/humas yang mengaktifkan. Jadwal
+  shalat/iqamah (config `prayer`) dan petugas Jumat bukan hak remaja.
+
+## Audit log
+
+Skema tunggal (yang ditulis dan ditampilkan admin):
+
+```ts
+{ mosqueId, actorUid /* = UID penulis */, actorEmail?, action, entity,
+  entityId /* maks 200 */, detail /* maks 500 */,
+  createdAt /* serverTimestamp() */ }
+```
+
+`entityType`/`summary`/`metadata` tidak diterima rules. Update/delete ditolak.
 
 Bootstrap admin pertama belum otomatis. Admin app harus menampilkan layar “akun belum terhubung” bila membership belum ada, plus instruksi singkat untuk koordinator membuat membership pertama. Jangan membuat aturan yang mengizinkan siapa pun menjadi admin sendiri.
 
@@ -188,10 +227,128 @@ Bootstrap admin pertama belum otomatis. Admin app harus menampilkan layar “aku
 - Countdown shalat berikutnya dan iqamah dihitung dari jadwal hari ini.
 - Tanggal Hijriah memakai `Intl.DateTimeFormat` kalender islamic bila tersedia, dengan `hijriAdjustmentDays`.
 
-## Batas agen
+## Batas agen (historis, sebelum integrasi)
 
 - Agen Portal hanya menulis `~/workspace/aplikasi-masjid/portal`.
 - Agen Admin hanya menulis `~/workspace/aplikasi-masjid/admin`.
 - Agen Firebase/QA hanya menulis `~/workspace/aplikasi-masjid/firebase`.
 - Tidak ada agen yang push GitHub atau deploy Firebase. Koordinator yang integrasi dan push.
 - Setiap agen menjalankan build/test di foldernya dan melaporkan file, hasil, serta batas yang belum terbukti.
+
+## Tambahan integrasi 24 Desember 2026 WITA (A/B/C/D)
+
+### featuresVersion dan flag fitur
+
+`config.featuresVersion: 1` + semua flag `config.features` eksplisit ditulis
+admin saat simpan Pengaturan/pulihkan cadangan. Config lama tanpa versi:
+false pada youtube/dailyHadith/services/lostAndFound/feedback bisa sisa
+contoh sehingga portal menampilkannya hidup, false flag inti dihormati;
+flag hilang selalu hidup. Sesudah migrasi false adalah pilihan admin.
+Simpan tak terkait fitur sesudah migrasi tidak menulis ulang flag.
+
+### publicDescription dan privasi infaq
+
+`transactions.publicDescription` adalah keterangan untuk jamaah pada infaq
+disetujui (default `Infaq jamaah`, atau tulisan bendahara, maks 500).
+Catatan donatur (`pending_infaq.note`) hanya masuk `transactions.description`
+pribadi, tidak pernah ke `public_transactions`.
+
+### Perilaku admin
+
+- Simpan config **parsial dot-path** dalam transaksi + audit; field tak
+  berubah (termasuk foto data URI) tidak dikirim ulang. Video hanya menulis
+  `content.youtubeVideos`, TV hanya `tv.*`, humas tidak bisa menulis
+  `finance.*`. Config dan summary selalu `updatedAt: serverTimestamp()` dan
+  `updatedBy` UID penulis.
+- Tautan tersimpan wajib `https://`; gambar hasil upload HP boleh data URI
+  (hero/logo/QRIS/poster/bukti kas, batas per field di rules). Bukti infaq
+  jamaah di portal tetap link https maks 1000, bukan upload.
+- Daftar transaksi/infaq/riwayat dimuat per 100 (`orderBy` + `limit`, tombol
+  Muat Lebih Banyak). Gagal muat per koleksi ditampilkan dan memblokir kas.
+- Batas formulir admin sama dengan rules: nama masjid maks 120, rekening
+  maks 5 (bank 80, nomor 40, nama pemilik 120), pengurus maks 30, fasilitas
+  maks 50, video maks 20, layanan/barang/donasi maks 30, angka
+  prayer/iqamah/quiet/poster/hijri bilangan bulat, alasan void/tolak dan
+  detail audit maks 500, URL https/data URI gambar.
+- Rencana pindah gambar ke Storage: `admin/docs/MIGRASI-STORAGE.md`.
+
+### Query publik portal dan indeks
+
+- `banners`: mosqueId ==, isActive == true, orderBy sortOrder asc, limit 10.
+- `events`: mosqueId ==, isActive == true, orderBy startsAt asc, limit 50
+  (agenda weekly/monthly dikembangkan di portal dari startsAt dasar).
+- `friday_officers`: mosqueId ==, date >= hari ini zona masjid,
+  orderBy date asc, limit 8.
+- `public_transactions`: mosqueId ==, status == 'posted' saja,
+  orderBy date desc, limit 50.
+
+Indeks komposit wajib: banners(mosqueId, isActive, sortOrder),
+events(mosqueId, isActive, startsAt), friday_officers(mosqueId, date),
+public_transactions(mosqueId, status, date desc). Portal membaca per bagian
+`Promise.allSettled`; satu koleksi gagal tidak menggugurkan bagian lain.
+
+### App Check dan urutan deploy
+
+App Check **belum** dipasang portal dan **belum** ditegakkan rules
+(`request.app != null` belum ada); jangan menegakkannya sebelum portal
+mengirim token dan teruji emulator, atau semua infaq jamaah terblokir.
+
+Urutan deploy koordinator: **indexes dulu (tunggu Ready) → rules →
+admin/portal → uji foto/video**. Portal baru butuh composite index; admin
+baru menulis field yang hanya diterima rules baru. Detail dan diagnosis
+Simpan: `firebase/tests/README.md`.
+
+## Tambahan paket update 25 Desember 2026 WITA (tema + menu per role)
+
+### Preset tema config
+
+`config.theme.preset` hanya boleh: `zamrud`, `navy-emas`, `teal`,
+`coklat-hangat`, `ungu-lembut`, plus legacy `emerald-gold` agar config
+lama/seed tetap bisa disimpan dan dipulihkan tanpa migrasi paksa.
+`defaultMode` tetap `light|dark|system`. Field asing di `theme` ditolak.
+Portal/TV memetakan `emerald-gold` (dan preset tak dikenal dari data lama)
+ke tampilan `zamrud` sebagai fallback aman. Admin hanya menawarkan lima
+pilihan baru; tidak ada pemilih warna bebas.
+
+Update config tetap parsial per section (`validConfigUpdate` +
+`affectedKeys()`): hanya section tingkat atas yang berubah divalidasi,
+`finance` berubah hanya admin, field asing ditolak, `updatedAt` wajib
+`serverTimestamp()`, `updatedBy` wajib UID penulis. Simpan section lain
+tidak memvalidasi ulang `theme` lama yang tidak disentuh.
+
+### Hak role terhadap menu admin baru
+
+Menu admin dipisah per urusan (Foto & Tema/Jadwal/Poster & TV/Kas/Video/
+Layanan/Pengurus/Akun/Cadangan) dan tampil sesuai role; rules adalah
+penjaga terakhir, bukan sekadar menu disembunyikan:
+
+- Bendahara: fokus Kas. Tidak perlu menu Video; tulis config apa pun
+  (termasuk `content.youtubeVideos` dan `theme`) ditolak rules.
+- Humas: Foto & Tema, Jadwal, Poster & TV, Video, Layanan, Pengurus.
+  Tanpa finance: `finance.*`, transaksi, pending infaq, summary ditolak.
+- Remaja: Poster dan Jadwal sebatas draft banner/event milik sendiri
+  nonaktif. Jadwal shalat/iqamah dan petugas Jumat hanya baca bagi
+  remaja; UI jangan menawarkan simpan untuk itu.
+- Admin utama: semua menu, termasuk finance dan akun.
+
+### Batas approval draft remaja
+
+Tidak ada backend/antrean approval khusus dan tidak ada field status
+baru. Draft adalah banner/event `isActive: false`; persetujuan adalah
+admin/humas mengubahnya menjadi `true` (sekaligus boleh mengeditnya).
+Konsekuensi yang disadari: tidak ada notifikasi otomatis ke humas, tidak
+ada catatan siapa menyetujui selain audit log admin, remaja tidak bisa
+mengedit sesudah tayang atau menghapus draftnya sendiri, dan remaja
+sebagai member dapat membaca draft member lain (tetapi tidak mengubahnya).
+Ringkasan remaja boleh menampilkan jumlah poster/agenda nonaktif sebagai
+"menunggu" dari query banner/event yang sudah ada.
+
+### Urutan deploy paket ini
+
+Indexes tidak berubah. Deploy **rules dulu** (admin lama yang menulis
+`emerald-gold` tetap diterima), lalu **portal** yang bisa me-render lima
+preset baru, lalu **admin** dengan pemilih tema/menu per role — atau
+portal+admin bersama sesudah rules. Jangan hidupkan pemilih preset baru
+di admin sebelum portal bisa menampilkannya. Sesudah deploy, uji sekali:
+simpan tema tiap preset, simpan section lain dengan config legacy, draft
+remaja tidak bisa aktif sendiri, humas mengaktifkan draft.

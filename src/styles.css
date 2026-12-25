@@ -655,3 +655,32 @@ label.check{border:1px solid var(--border);background:var(--surface2);border-rad
   .member-actions{width:100%}
   .member-actions select{flex:1}
 }
+
+.warn-banner .btn{margin-left:auto;flex:0 0 auto}
+.sticky-actions{align-items:center;gap:10px}
+
+/* Menu terpisah per jabatan + pilihan warna tema */
+.sidebar nav{overflow-y:auto;min-height:0}
+.summary-grid{grid-template-columns:repeat(auto-fit,minmax(158px,1fr))}
+.summary-card{min-height:104px}
+.summary-button:hover{border-color:var(--emerald)}
+.summary-button .summary-title{font-size:1.08rem}
+.feature-actions{margin-top:14px}
+.theme-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:12px;margin-top:12px}
+.theme-swatch{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:12px;
+  background:var(--surface);border:2px solid var(--border);border-radius:16px;cursor:pointer;
+  font:inherit;color:var(--text);text-align:left}
+.theme-swatch:hover{border-color:var(--emerald)}
+.theme-swatch.selected{border-color:var(--emerald);box-shadow:0 0 0 3px color-mix(in srgb,var(--emerald) 18%,transparent)}
+.theme-preview{position:relative;width:100%;height:56px;border-radius:12px;overflow:hidden;display:block}
+.theme-preview-bar{position:absolute;left:10px;right:34%;bottom:10px;height:10px;border-radius:999px;opacity:.92}
+.theme-check{position:absolute;top:8px;right:8px;width:26px;height:26px;border-radius:50%;
+  background:#fff;color:#12352a;display:flex;align-items:center;justify-content:center}
+.theme-name{font-weight:800;font-size:.92rem}
+.theme-swatch .pill{margin-left:0}
+#perlu-dicek{scroll-margin-top:18px}
+.main[data-page="cadangan"] .topbar,.main[data-page="cadangan"] .page{max-width:1040px}
+@media(max-width:640px){
+  .summary-grid{grid-template-columns:repeat(2,1fr)}
+  .theme-grid{grid-template-columns:repeat(2,1fr)}
+}

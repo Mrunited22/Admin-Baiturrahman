@@ -18,9 +18,11 @@ http://localhost:5173/?demo=1
 
 Di mode demo peran bisa diganti dari sidebar untuk melihat penyaringan menu.
 
-## Build
+## Test dan build
 
 ```bash
+npm test          # logika murni: summary delta, URL, YouTube, featuresVersion
+npm run typecheck
 npm run build
 ```
 
@@ -30,12 +32,26 @@ Hasil build di `dist/`. Environment `VITE_FIREBASE_*` harus diisi saat build/dep
 
 1. Buat user di Firebase Console → Authentication → Add user (email/password pengurus).
 2. Buat dokumen Firestore `memberships/{uid}_masjid-pilot` berisi `uid`, `mosqueId: "masjid-pilot"`, `email`, `displayName`, `role: "admin"`, `isActive: true`.
-3. Login di aplikasi ini. Pengurus berikutnya: buat user Auth oleh admin/koordinator, lalu hubungkan UID-nya di menu **Akun & Log**. Aplikasi sengaja tidak membuat user Auth dari browser dan tidak membuka pendaftaran mandiri menjadi admin.
+3. Login di aplikasi ini. Pengurus berikutnya dibuat admin utama dari menu
+   **Akun** (app Firebase sekunder, sesi admin utama utuh; password awal
+   ditampilkan sekali + email ganti password), atau hubungkan UID yang sudah
+   ada. Pendaftaran mandiri menjadi admin tetap tidak dibuka.
 
 ## Catatan
 
 - Konfigurasi masjid disimpan di `mosques/masjid-pilot/meta/config` dan diganti lewat menu Pengaturan Masjid.
 - Persetujuan infaq idempoten memakai ID transaksi `infaq_{pendingId}`; transaksi salah di-void beralasan, tidak dihapus.
 - Transaksi publik dipisah dari transaksi asli (tanpa nama donatur/bukti).
-- Upload gambar belum tersambung (Cloudinary belum terdaftar): poster, logo, foto, QRIS, dan bukti memakai URL manual untuk sekarang.
-- Firestore Rules harus dideploy koordinator; tanpa Rules yang benar aplikasi menampilkan pesan permission-denied.
+- Upload gambar dari HP sudah jalan: foto masjid, logo, QRIS, poster, dan
+  bukti kas dikompres di browser lalu disimpan sebagai data URI di Firestore
+  (batas per gambar; link https tetap bisa dipakai). Cloudinary/Storage belum
+  dipakai; rencana pindah di `docs/MIGRASI-STORAGE.md`.
+- Batas formulir sama dengan Firestore Rules (nama maks 120, rekening maks 5,
+  pengurus maks 30, alasan void/tolak maks 500, angka menit bilangan bulat,
+  link https). Simpan config parsial; summary digeser delta dalam transaksi
+  dengan `updatedAt: serverTimestamp()` + `updatedBy` UID penulis.
+- Urutan deploy koordinator: indexes (tunggu Ready) → rules → admin/portal →
+  uji foto/video. Admin baru menulis `featuresVersion`/`monthKey`/
+  `publicDescription` yang hanya diterima rules baru.
+- App Check belum dipasang portal dan belum ditegakkan rules untuk
+  `pending_infaq`; jangan menegakkannya sebelum portal mengirim token.

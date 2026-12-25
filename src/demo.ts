@@ -24,6 +24,7 @@ export const exampleConfig: MosqueConfig = {
     ],
     bankAccounts: [], qrisImageUrl: '', qrisMerchantName: '',
   },
+  featuresVersion: 0, // belum migrasi: contoh lama, portal menampilkan semua fitur
   features: { poster: true, cashReport: true, fridayOfficers: true, studySchedule: true, infaq: true, tvMode: true, youtube: false, dailyHadith: false, services: false, lostAndFound: false, feedback: false },
   tv: { runningText: 'Selamat datang di masjid. Mohon jaga ketenangan dan kebersihan.', posterDurationSeconds: 8, showCashBalance: true, showQrPortal: true },
   theme: { preset: 'emerald-gold', defaultMode: 'light' },
@@ -48,14 +49,18 @@ const plus = (days: number) => { const d = new Date(today); d.setDate(d.getDate(
 export function demoData(): AdminData {
   return {
     config: structuredClone(exampleConfig),
-    summary: { mosqueId: 'masjid-pilot', balances: { operasional: 4250000, pembangunan: 12750000, sosial: 1800000 }, totalBalance: 18800000, monthIncome: 3150000, monthExpense: 940000, pendingInfaqCount: 2 },
+    summary: { mosqueId: 'masjid-pilot', balances: { operasional: 4250000, pembangunan: 12750000, sosial: 1800000 }, totalBalance: 18800000, monthIncome: 3150000, monthExpense: 940000, pendingInfaqCount: 2, monthKey: iso(today).slice(0, 7), openingBalances: { operasional: 0, pembangunan: 0, sosial: 0 }, version: 2 },
+    summaryFromServer: true,
+    loadStatus: {}, hasMore: { transactions: false, pending: false, auditLogs: false },
     banners: [
       { id: 'demo-banner-1', mosqueId: 'masjid-pilot', title: 'Kajian Rutin Ba’da Maghrib', subtitle: 'Terbuka untuk umum — data contoh', imageUrl: '', linkUrl: '', startsAt: iso(today), endsAt: iso(plus(30)), sortOrder: 1, isActive: true },
       { id: 'demo-banner-2', mosqueId: 'masjid-pilot', title: 'Gotong Royong Masjid', subtitle: 'Ahad pagi — data contoh', imageUrl: '', linkUrl: '', startsAt: iso(today), endsAt: iso(plus(14)), sortOrder: 2, isActive: true },
+      { id: 'demo-banner-3', mosqueId: 'masjid-pilot', title: 'Draft Poster Remaja', subtitle: 'Menunggu humas — data contoh', imageUrl: '', linkUrl: '', startsAt: iso(today), endsAt: iso(plus(14)), sortOrder: 3, isActive: false, createdBy: 'demo' },
     ],
     events: [
       { id: 'demo-event-1', mosqueId: 'masjid-pilot', title: 'Kajian Fikih Shalat', speaker: 'Ust. Contoh', description: 'Pembahasan rukun dan syarat shalat.', location: 'Ruang utama', startsAt: `${iso(plus(2))}T18:30`, endsAt: `${iso(plus(2))}T20:00`, recurrence: 'weekly', category: 'kajian', isActive: true },
       { id: 'demo-event-2', mosqueId: 'masjid-pilot', title: 'Rapat DKM Bulanan', speaker: '', description: 'Evaluasi program dan kas.', location: 'Sekretariat', startsAt: `${iso(plus(5))}T20:00`, endsAt: `${iso(plus(5))}T21:30`, recurrence: 'monthly', category: 'agenda', isActive: true },
+      { id: 'demo-event-3', mosqueId: 'masjid-pilot', title: 'Draft Agenda Remaja', speaker: '', description: 'Menunggu humas — data contoh.', location: 'Ruang utama', startsAt: `${iso(plus(7))}T19:30`, endsAt: `${iso(plus(7))}T21:00`, recurrence: 'none', category: 'agenda', isActive: false, createdBy: 'demo' },
     ],
     officers: [
       { id: 'demo-officer-1', mosqueId: 'masjid-pilot', date: iso(plus(3)), khatib: 'Ust. Contoh', imam: 'Ust. Contoh', muadzin: 'Nama Muadzin', bilal: 'Nama Bilal', notes: 'Data contoh' },
