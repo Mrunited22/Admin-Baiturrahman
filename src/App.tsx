@@ -28,7 +28,8 @@ import {
   canonicalYoutubeUrl, computeSummary, CONFIG_SIZE_LIMIT,
   diffPaths, displaySummary, effectiveFeatures, estimateBytes, explicitFeaturePaths, extractEmbedSrc,
   FEATURE_KEYS, HTTPS_MESSAGE, isUploadedImage,
-  MENU_ORDER, MENU_ROLES, mergeConfig, normalizeThemePreset, openingDelta, publicInfaqDescription,
+  MENU_ORDER, MENU_ROLES, mergeConfig, normalizeBanner, normalizeEvent, normalizeFridayOfficer,
+  normalizeThemePreset, openingDelta, publicInfaqDescription,
   publicTxDescription, storedUrlError, THEME_PRESETS,
   txDelta, validImageSource, validStoredUrl, videoKindOf, youtubeId, youtubeThumb,
   type MenuId, type SummaryDelta,
@@ -514,10 +515,15 @@ export default function App() {
       const summary = summaryFromServer
         ? (summarySnap!.data() as DashboardSummary)
         : computeSummary(config, transactions.items, pending.items, MOSQUE_ID);
+      // Seed/live lama bisa Timestamp; formulir admin memakai string.
+      // Normalisasi di pintu masuk agar Jadwal/Poster tidak crash saat sort.
+      const timeZone = config.location.timezone || 'Asia/Makassar';
       setData({
         config, summary, summaryFromServer, loadStatus,
         hasMore: { transactions: transactions.hasMore, pending: pending.hasMore, auditLogs: auditLogs.hasMore },
-        banners: banners.items, events: events.items, officers: officers.items,
+        banners: banners.items.map((item) => normalizeBanner(item, timeZone)),
+        events: events.items.map((item) => normalizeEvent(item, timeZone)),
+        officers: officers.items.map((item) => normalizeFridayOfficer(item, timeZone)),
         transactions: transactions.items, pending: pending.items, memberships, auditLogs: auditLogs.items,
       });
     } catch (e) { fail(e); } finally { setLoading(false); }

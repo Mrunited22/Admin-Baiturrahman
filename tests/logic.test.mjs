@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyPaths, applySummaryDelta, canonicalYoutubeUrl, computeSummary, diffPaths,
-  effectiveFeatures, estimateBytes, explicitFeaturePaths, extractEmbedSrc, FEATURE_KEYS, mergeConfig, openingDelta, publicInfaqDescription,
+  dateInputValue, dateTimeLocalValue, effectiveFeatures, estimateBytes, explicitFeaturePaths, extractEmbedSrc, FEATURE_KEYS, firestoreDate, mergeConfig,
+  normalizeBanner, normalizeEvent, normalizeFridayOfficer, openingDelta, publicInfaqDescription,
   publicTxDescription, storedUrlError, txDelta, validImageSource, validStoredUrl, youtubeId,
 } from '../src/logic.ts';
 
@@ -16,6 +17,45 @@ const config = {
 const tx = (over) => ({
   id: 't', type: 'income', fundId: 'operasional', amount: 500,
   date: '2026-12-10', status: 'posted', source: 'manual', description: 'x', ...over,
+});
+
+test('tanggal Firestore: Timestamp/seconds/string/null jadi string formulir aman', () => {
+  const seedStart = new Date('2027-01-01T11:00:00.000Z'); // 19.00 Asia/Makassar
+  const timestamp = { toDate: () => seedStart, seconds: Math.floor(seedStart.getTime() / 1000), nanoseconds: 0 };
+  assert.equal(dateTimeLocalValue(timestamp), '2027-01-01T19:00');
+  assert.equal(dateTimeLocalValue({ seconds: timestamp.seconds, nanoseconds: 0 }), '2027-01-01T19:00');
+  assert.equal(dateTimeLocalValue({ _seconds: timestamp.seconds, _nanoseconds: 0 }), '2027-01-01T19:00');
+  assert.equal(dateTimeLocalValue('2027-01-01T11:00:00.000Z'), '2027-01-01T19:00');
+  // String lokal hasil simpan admin tidak digeser zona waktu.
+  assert.equal(dateTimeLocalValue('2026-12-25T19:45'), '2026-12-25T19:45');
+  assert.equal(dateInputValue('2026-12-25'), '2026-12-25');
+  // Batas hari mengikuti zona masjid, bukan UTC.
+  assert.equal(dateInputValue({ seconds: Math.floor(Date.parse('2026-12-25T16:30:00Z') / 1000) }), '2026-12-26');
+  for (const bad of [null, undefined, '', 'bukan tanggal', '2026-02-31', { seconds: 'x' }, { toDate: () => { throw new Error('rusak'); } }]) {
+    assert.equal(dateInputValue(bad), '');
+    assert.equal(dateTimeLocalValue(bad), '');
+  }
+  assert.equal(firestoreDate(null), null);
+
+  const event = normalizeEvent({
+    id: 'contoh-kajian', mosqueId: 'masjid-pilot', title: 'Contoh Kajian Rutin',
+    startsAt: timestamp, endsAt: { seconds: timestamp.seconds + 3600 },
+    recurrence: 'weekly', category: 'kajian', isActive: true,
+  });
+  assert.equal(event.startsAt, '2027-01-01T19:00');
+  assert.equal(event.endsAt, '2027-01-01T20:00');
+  // Regresi crash menu Jadwal: sort string tidak lagi menyentuh Timestamp.
+  assert.deepEqual([event, { ...event, id: 'awal', startsAt: '2026-12-25T19:45' }]
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt)).map((e) => e.id), ['awal', 'contoh-kajian']);
+
+  const banner = normalizeBanner({ id: 'b', title: 'Poster', startsAt: null, endsAt: timestamp, sortOrder: '2', isActive: true });
+  assert.equal(banner.startsAt, '');
+  assert.equal(banner.endsAt, '2027-01-01');
+  assert.equal(banner.sortOrder, 2);
+
+  const officer = normalizeFridayOfficer({ id: 'o', date: timestamp, khatib: 'Khatib Contoh' });
+  assert.equal(officer.date, '2027-01-01');
+  assert.equal(normalizeFridayOfficer({ id: 'o2', date: '2027-01-08' }).date, '2027-01-08');
 });
 
 test('summary: hitung penuh + delta dua bendahara tidak saling menimpa', () => {

@@ -1,5 +1,172 @@
 // Logika murni admin: tanpa Firebase/React, supaya bisa diuji unit (tests/logic.test.mjs).
-import type { DashboardSummary, MosqueConfig, PendingInfaq, Transaction } from './types';
+import type {
+  Banner, DashboardSummary, FridayOfficer, MosqueConfig, MosqueEvent, PendingInfaq, Transaction,
+} from './types';
+
+/* ---------- tanggal Firestore -> string formulir admin ---------- */
+
+/**
+ * Seed/live lama menyimpan startsAt/endsAt sebagai Firestore Timestamp,
+ * sedangkan formulir admin (dan kontrak simpan yang berjalan) memakai string
+ * `YYYY-MM-DD` untuk poster/petugas dan `YYYY-MM-DDTHH:mm` untuk agenda.
+ * Normalisasi hanya di sisi baca: Timestamp/toDate/seconds/string/null semua
+ * menjadi string aman, jadi sort/format/form tidak crash. Nilai string lokal
+ * yang sudah benar tidak digeser zona waktu; Timestamp/ISO berzona diformat
+ * di zona masjid (default Asia/Makassar).
+ */
+export const DEFAULT_ADMIN_TIME_ZONE = 'Asia/Makassar';
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const validYmd = (y: number, m: number, d: number) => {
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+};
+
+function zonedParts(date: Date, timeZone: string) {
+  const format = (zone: string) => new Intl.DateTimeFormat('en-CA', {
+    timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(date);
+  let parts: Intl.DateTimeFormatPart[];
+  try { parts = format(timeZone || DEFAULT_ADMIN_TIME_ZONE); }
+  catch { parts = format(DEFAULT_ADMIN_TIME_ZONE); }
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value || 0);
+  return {
+    year: get('year'), month: get('month'), day: get('day'),
+    hour: get('hour') % 24, minute: get('minute'), second: get('second'),
+  };
+}
+
+/** Firestore Timestamp/Date/seconds/ISO -> Date valid, atau null. Tidak pernah melempar. */
+export function firestoreDate(value: unknown): Date | null {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (typeof value === 'string') {
+    const text = value.trim();
+    if (!text) return null;
+    // String tanggal/datetime lokal ditangani pemanggil tanpa geser zona;
+    // di sini hanya ISO berzona yang aman diparse sebagai instant.
+    if (!/(?:z|[+-]\d{2}:?\d{2})$/i.test(text)) return null;
+    const parsed = new Date(text);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  if (typeof value === 'object') {
+    const v = value as {
+      toDate?: unknown; toMillis?: unknown;
+      seconds?: unknown; nanoseconds?: unknown;
+      _seconds?: unknown; _nanoseconds?: unknown;
+    };
+    try {
+      if (typeof v.toDate === 'function') {
+        const date = (v.toDate as () => unknown).call(value);
+        if (date instanceof Date && !Number.isNaN(date.getTime())) return date;
+      }
+    } catch { /* lanjut ke seconds */ }
+    try {
+      if (typeof v.toMillis === 'function') {
+        const millis = Number((v.toMillis as () => unknown).call(value));
+        if (Number.isFinite(millis)) return new Date(millis);
+      }
+    } catch { /* lanjut ke seconds */ }
+    const seconds = typeof v.seconds === 'number' ? v.seconds
+      : typeof v._seconds === 'number' ? v._seconds : NaN;
+    if (Number.isFinite(seconds)) {
+      const nanos = typeof v.nanoseconds === 'number' ? v.nanoseconds
+        : typeof v._nanoseconds === 'number' ? v._nanoseconds : 0;
+      const date = new Date(seconds * 1000 + Math.floor((Number.isFinite(nanos) ? nanos : 0) / 1e6));
+      return Number.isNaN(date.getTime()) ? null : date;
+    }
+  }
+  return null;
+}
+
+const localDateMatch = (value: unknown) => {
+  if (typeof value !== 'string') return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?$/.exec(value.trim());
+  if (!m) return null;
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const hour = m[4] === undefined ? 0 : Number(m[4]);
+  const minute = m[5] === undefined ? 0 : Number(m[5]);
+  const second = m[6] === undefined ? 0 : Number(m[6]);
+  if (!validYmd(year, month, day) || hour > 23 || minute > 59 || second > 59) return null;
+  return { year, month, day, hour, minute, second, hasTime: m[4] !== undefined };
+};
+
+/** Nilai apa pun -> `YYYY-MM-DD` untuk input date, atau '' bila kosong/tidak valid. */
+export function dateInputValue(value: unknown, timeZone = DEFAULT_ADMIN_TIME_ZONE): string {
+  const local = localDateMatch(value);
+  if (local) return `${local.year}-${pad2(local.month)}-${pad2(local.day)}`;
+  const date = firestoreDate(value);
+  if (!date) return '';
+  const p = zonedParts(date, timeZone);
+  return `${p.year}-${pad2(p.month)}-${pad2(p.day)}`;
+}
+
+/** Nilai apa pun -> `YYYY-MM-DDTHH:mm` untuk input datetime-local, atau ''. */
+export function dateTimeLocalValue(value: unknown, timeZone = DEFAULT_ADMIN_TIME_ZONE): string {
+  const local = localDateMatch(value);
+  if (local) {
+    const base = `${local.year}-${pad2(local.month)}-${pad2(local.day)}T${pad2(local.hour)}:${pad2(local.minute)}`;
+    return local.second ? `${base}:${pad2(local.second)}` : base;
+  }
+  const date = firestoreDate(value);
+  if (!date) return '';
+  const p = zonedParts(date, timeZone);
+  const base = `${p.year}-${pad2(p.month)}-${pad2(p.day)}T${pad2(p.hour)}:${pad2(p.minute)}`;
+  return p.second ? `${base}:${pad2(p.second)}` : base;
+}
+
+const asRecord = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' ? value as Record<string, unknown> : {};
+const asString = (value: unknown) => typeof value === 'string' ? value : '';
+const asNumber = (value: unknown) => {
+  const n = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(n) ? n : 0;
+};
+
+export function normalizeBanner(value: unknown, timeZone = DEFAULT_ADMIN_TIME_ZONE): Banner {
+  const v = asRecord(value);
+  return {
+    id: asString(v.id), mosqueId: asString(v.mosqueId),
+    title: asString(v.title), subtitle: asString(v.subtitle),
+    imageUrl: asString(v.imageUrl), linkUrl: asString(v.linkUrl),
+    startsAt: dateInputValue(v.startsAt, timeZone),
+    endsAt: dateInputValue(v.endsAt, timeZone),
+    sortOrder: asNumber(v.sortOrder), isActive: v.isActive === true,
+    createdAt: v.createdAt, updatedAt: v.updatedAt,
+    createdBy: typeof v.createdBy === 'string' ? v.createdBy : undefined,
+  };
+}
+
+export function normalizeEvent(value: unknown, timeZone = DEFAULT_ADMIN_TIME_ZONE): MosqueEvent {
+  const v = asRecord(value);
+  const recurrence = ['none', 'weekly', 'monthly'].includes(asString(v.recurrence))
+    ? asString(v.recurrence) as MosqueEvent['recurrence'] : 'none';
+  const category = ['kajian', 'agenda', 'ramadan', 'lainnya'].includes(asString(v.category))
+    ? asString(v.category) as MosqueEvent['category'] : 'agenda';
+  return {
+    id: asString(v.id), mosqueId: asString(v.mosqueId),
+    title: asString(v.title), speaker: asString(v.speaker),
+    description: asString(v.description), location: asString(v.location),
+    startsAt: dateTimeLocalValue(v.startsAt, timeZone),
+    endsAt: dateTimeLocalValue(v.endsAt, timeZone),
+    recurrence, category, isActive: v.isActive === true,
+    createdAt: v.createdAt, updatedAt: v.updatedAt,
+    createdBy: typeof v.createdBy === 'string' ? v.createdBy : undefined,
+  };
+}
+
+export function normalizeFridayOfficer(value: unknown, timeZone = DEFAULT_ADMIN_TIME_ZONE): FridayOfficer {
+  const v = asRecord(value);
+  return {
+    id: asString(v.id), mosqueId: asString(v.mosqueId),
+    date: dateInputValue(v.date, timeZone),
+    khatib: asString(v.khatib), imam: asString(v.imam),
+    muadzin: asString(v.muadzin), bilal: asString(v.bilal), notes: asString(v.notes),
+    createdAt: v.createdAt, updatedAt: v.updatedAt,
+    createdBy: typeof v.createdBy === 'string' ? v.createdBy : undefined,
+  };
+}
 
 /* ---------- URL tersimpan: wajib https (gambar boleh data URI hasil upload) ---------- */
 
