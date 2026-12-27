@@ -67,6 +67,59 @@ export interface PendingInfaq { id: string; mosqueId: string; donorName: string;
 export interface Membership { id: string; uid: string; mosqueId: string; email: string; displayName: string; role: Role; isActive: boolean; createdAt?: unknown; updatedAt?: unknown }
 export interface AuditLog { id: string; mosqueId: string; action: string; entity: string; entityId: string; detail: string; actorUid: string; actorEmail: string; createdAt?: unknown }
 
+/* ---------- Paket 1: Sekretariat, Inventaris, Galeri ---------- */
+
+/** Doc `mosques/{id}/meta/letter_settings`. */
+export interface LetterSettings {
+  mosqueId: string; chairName: string; secretaryName: string;
+  /** Placeholder: {nomor} {bulan} (Romawi) {tahun} {kode}. */
+  numberFormat: string;
+  updatedAt?: unknown; updatedBy?: string;
+}
+/** Doc `mosques/{id}/meta/letter_counter`: nomor urut surat per tahun. */
+export interface LetterCounter {
+  mosqueId: string; year: number; lastSeq: number;
+  updatedAt?: unknown; updatedBy?: string;
+}
+/** Koleksi `letter_templates`; builtinKey '' = template sendiri. */
+export interface LetterTemplate {
+  id: string; mosqueId: string; name: string; subject: string; body: string;
+  builtinKey: string; createdBy?: string; createdAt?: unknown; updatedAt?: unknown; updatedBy?: string;
+}
+/** Koleksi `letters` (arsip surat keluar). */
+export interface Letter {
+  id: string; mosqueId: string; number: string; seq: number; year: number;
+  templateId: string; kind: string; title: string; subject: string;
+  recipient: string; date: string; body: string;
+  signerName: string; signerRole: string;
+  createdBy?: string; createdAt?: unknown; updatedAt?: unknown; updatedBy?: string;
+}
+
+export type InventoryCondition = 'baik' | 'servis' | 'rusak';
+export interface InventoryLoan {
+  id: string; borrower: string; qty: number;
+  date: string; returnedDate: string;
+}
+/** Koleksi `inventory`; borrowedQty = total pinjaman belum kembali. */
+export interface InventoryItem {
+  id: string; mosqueId: string; name: string; qty: number;
+  condition: InventoryCondition; location: string;
+  /** Data URI hasil upload HP terkompresi, maks 200000 huruf. */
+  photoUrl: string; note: string; borrowedQty: number;
+  loans: InventoryLoan[];
+  createdBy?: string; createdAt?: unknown; updatedAt?: unknown; updatedBy?: string;
+}
+
+/** Koleksi `gallery`; draft remaja menunggu persetujuan humas/admin. */
+export interface GalleryItem {
+  id: string; mosqueId: string; title: string; date: string;
+  /** Thumbnail data URI maks 60000 huruf; foto besar maks 500000 huruf. */
+  thumbUrl: string; photoUrl: string;
+  isActive: boolean; showOnTv: boolean;
+  status: 'approved' | 'draft';
+  createdBy?: string; createdAt?: unknown; updatedAt?: unknown; updatedBy?: string;
+}
+
 export type CollectionLoadState = 'ok' | 'error' | 'truncated';
 export interface CollectionLoadStatus { state: CollectionLoadState; count: number }
 
@@ -85,4 +138,10 @@ export interface AdminData {
   pending: PendingInfaq[];
   memberships: Membership[];
   auditLogs: AuditLog[];
+  letterSettings: LetterSettings;
+  letterCounter: LetterCounter;
+  letterTemplates: LetterTemplate[];
+  letters: Letter[];
+  inventory: InventoryItem[];
+  gallery: GalleryItem[];
 }

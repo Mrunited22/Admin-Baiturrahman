@@ -43,6 +43,8 @@ export const exampleConfig: MosqueConfig = {
 };
 
 const today = new Date();
+const ROMAN = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
+const romanNow = ROMAN[today.getMonth()];
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const plus = (days: number) => { const d = new Date(today); d.setDate(d.getDate() + days); return d; };
 
@@ -80,6 +82,94 @@ export function demoData(): AdminData {
     ],
     auditLogs: [
       { id: 'demo-log-1', mosqueId: 'masjid-pilot', action: 'demo', entity: 'system', entityId: '-', detail: 'Mode demo', actorUid: 'demo', actorEmail: 'demo@contoh.id' },
+    ],
+    letterSettings: {
+      mosqueId: 'masjid-pilot',
+      chairName: 'Nama Ketua DKM (contoh)', secretaryName: 'Nama Sekretaris (contoh)',
+      numberFormat: '{nomor}/SK/{bulan}/{tahun}',
+    },
+    letterCounter: { mosqueId: 'masjid-pilot', year: today.getFullYear(), lastSeq: 2 },
+    letterTemplates: [
+      {
+        id: 'demo-template-1', mosqueId: 'masjid-pilot', name: 'Ucapan Terima Kasih (contoh)',
+        subject: 'Ucapan Terima Kasih', builtinKey: '', createdBy: 'demo',
+        body: 'Assalamu’alaikum warahmatullahi wabarakatuh.\n\n'
+          + 'Kami mengucapkan terima kasih kepada {nama} atas bantuan untuk '
+          + '{keperluan} pada {tanggal} di {tempat}.\n\n'
+          + 'Semoga Allah membalas dengan kebaikan yang berlipat.\n\n'
+          + 'Wassalamu’alaikum warahmatullahi wabarakatuh.',
+      },
+    ],
+    letters: [
+      {
+        id: 'demo-letter-1', mosqueId: 'masjid-pilot',
+        number: `001/UND/${romanNow}/${today.getFullYear()}`, seq: 1, year: today.getFullYear(),
+        templateId: 'builtin_undangan-rapat', kind: 'undangan-rapat',
+        title: 'Undangan Rapat', subject: 'Undangan Rapat DKM (contoh)',
+        recipient: 'Seluruh Pengurus', date: iso(plus(-7)),
+        body: 'Assalamu’alaikum warahmatullahi wabarakatuh.\n\n'
+          + 'Dengan hormat, kami mengundang Bapak/Ibu Seluruh Pengurus untuk '
+          + 'menghadiri rapat dalam rangka evaluasi program (contoh).\n\n'
+          + 'Wassalamu’alaikum warahmatullahi wabarakatuh.',
+        signerName: 'Nama Ketua DKM (contoh)', signerRole: 'Ketua', createdBy: 'demo',
+      },
+      {
+        id: 'demo-letter-2', mosqueId: 'masjid-pilot',
+        number: `002/KET/${romanNow}/${today.getFullYear()}`, seq: 2, year: today.getFullYear(),
+        templateId: 'builtin_keterangan', kind: 'keterangan',
+        title: 'Keterangan', subject: 'Surat Keterangan (contoh)',
+        recipient: 'Nama Warga (contoh)', date: iso(plus(-2)),
+        body: 'Assalamu’alaikum warahmatullahi wabarakatuh.\n\n'
+          + 'Yang bertanda tangan di bawah ini menerangkan bahwa Nama Warga '
+          + '(contoh) benar tercatat sebagai jamaah (contoh).\n\n'
+          + 'Wassalamu’alaikum warahmatullahi wabarakatuh.',
+        signerName: 'Nama Sekretaris (contoh)', signerRole: 'Sekretaris', createdBy: 'demo',
+      },
+    ],
+    inventory: [
+      {
+        id: 'demo-inv-1', mosqueId: 'masjid-pilot', name: 'Kursi Plastik (contoh)',
+        qty: 50, condition: 'baik', location: 'Gudang', photoUrl: '',
+        note: 'Untuk pengajian dan acara.', borrowedQty: 10,
+        loans: [
+          { id: 'demo-loan-1', borrower: 'Pak RT (contoh)', qty: 10, date: iso(plus(-3)), returnedDate: '' },
+          { id: 'demo-loan-2', borrower: 'Remaja Masjid (contoh)', qty: 20, date: iso(plus(-10)), returnedDate: iso(plus(-9)) },
+        ],
+        createdBy: 'demo',
+      },
+      {
+        id: 'demo-inv-2', mosqueId: 'masjid-pilot', name: 'Sound System Portable (contoh)',
+        qty: 1, condition: 'servis', location: 'Ruang sekretariat', photoUrl: '',
+        note: 'Baterai lemah, sedang diservis.', borrowedQty: 0, loans: [],
+        createdBy: 'demo',
+      },
+      {
+        id: 'demo-inv-3', mosqueId: 'masjid-pilot', name: 'Tenda Lipat 3x3 (contoh)',
+        qty: 2, condition: 'baik', location: 'Gudang', photoUrl: '',
+        note: '', borrowedQty: 0, loans: [], createdBy: 'demo',
+      },
+    ],
+    gallery: [
+      {
+        id: 'demo-gallery-1', mosqueId: 'masjid-pilot', title: 'Gotong Royong (contoh)',
+        date: iso(plus(-5)), thumbUrl: '', photoUrl: '',
+        isActive: true, showOnTv: true, status: 'approved', createdBy: 'demo',
+      },
+      {
+        id: 'demo-gallery-2', mosqueId: 'masjid-pilot', title: 'Kajian Rutin (contoh)',
+        date: iso(plus(-2)), thumbUrl: '', photoUrl: '',
+        isActive: true, showOnTv: false, status: 'approved', createdBy: 'demo',
+      },
+      {
+        id: 'demo-gallery-3', mosqueId: 'masjid-pilot', title: 'Draft Foto Remaja (contoh)',
+        date: iso(today), thumbUrl: '', photoUrl: '',
+        isActive: false, showOnTv: false, status: 'draft', createdBy: 'demo',
+      },
+      {
+        id: 'demo-gallery-4', mosqueId: 'masjid-pilot', title: 'Draft Foto Pengurus Lain (contoh)',
+        date: iso(today), thumbUrl: '', photoUrl: '',
+        isActive: false, showOnTv: false, status: 'draft', createdBy: 'demo-humas',
+      },
     ],
   };
 }

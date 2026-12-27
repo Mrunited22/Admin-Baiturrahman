@@ -1,6 +1,8 @@
 // Logika murni admin: tanpa Firebase/React, supaya bisa diuji unit (tests/logic.test.mjs).
 import type {
-  Banner, DashboardSummary, FridayOfficer, MosqueConfig, MosqueEvent, PendingInfaq, Transaction,
+  Banner, DashboardSummary, FridayOfficer, GalleryItem, InventoryCondition, InventoryItem,
+  InventoryLoan, Letter, LetterCounter, LetterSettings, LetterTemplate, MosqueConfig,
+  MosqueEvent, PendingInfaq, Transaction,
 } from './types';
 
 /* ---------- tanggal Firestore -> string formulir admin ---------- */
@@ -184,7 +186,7 @@ export const validImageSource = (s: string, maxLength: number) => {
   ));
 };
 
-const IMAGE_KEYS = new Set(['photoUrl', 'logoUrl', 'qrisImageUrl', 'imageUrl', 'proofUrl']);
+const IMAGE_KEYS = new Set(['photoUrl', 'logoUrl', 'qrisImageUrl', 'imageUrl', 'proofUrl', 'thumbUrl']);
 /** Periksa rekursif field *url pada nilai yang akan ditulis. Kembalikan pesan error atau ''. */
 export function storedUrlError(value: unknown, key = ''): string {
   if (typeof value === 'string') {
@@ -466,18 +468,25 @@ export function explicitFeaturePaths(config: Pick<MosqueConfig, 'features' | 'fe
 
 /* ---------- menu per jabatan ---------- */
 
-export type MenuId = 'dashboard' | 'foto' | 'jadwal' | 'poster' | 'kas' | 'video' | 'layanan' | 'pengurus' | 'akun' | 'cadangan';
+export type MenuId = 'dashboard' | 'foto' | 'jadwal' | 'poster' | 'sekretariat' | 'inventaris' | 'galeri' | 'kas' | 'video' | 'layanan' | 'pengurus' | 'akun' | 'cadangan';
 export type MenuRole = 'admin' | 'bendahara' | 'humas' | 'remaja';
 
-/** Urutan menu tetap; bendahara hanya Beranda+Kas, humas tanpa Kas/Akun/Cadangan. */
+/**
+ * Urutan menu tetap; bendahara hanya Beranda+Kas (tanpa Video/menu baru),
+ * humas tanpa Kas/Akun/Cadangan, remaja menu lama + Galeri (draft sendiri).
+ */
 export const MENU_ORDER: MenuId[] = [
-  'dashboard', 'foto', 'jadwal', 'poster', 'kas', 'video', 'layanan', 'pengurus', 'akun', 'cadangan',
+  'dashboard', 'foto', 'jadwal', 'poster', 'sekretariat', 'inventaris', 'galeri',
+  'kas', 'video', 'layanan', 'pengurus', 'akun', 'cadangan',
 ];
 export const MENU_ROLES: Record<MenuId, MenuRole[]> = {
   dashboard: ['admin', 'bendahara', 'humas', 'remaja'],
   foto: ['admin', 'humas'],
   jadwal: ['admin', 'humas', 'remaja'],
   poster: ['admin', 'humas', 'remaja'],
+  sekretariat: ['admin', 'humas'],
+  inventaris: ['admin', 'humas'],
+  galeri: ['admin', 'humas', 'remaja'],
   kas: ['admin', 'bendahara'],
   video: ['admin', 'humas'],
   layanan: ['admin', 'humas'],
@@ -523,3 +532,325 @@ export const THEME_PRESETS: ThemePreset[] = [
 /** Config lama 'emerald-gold' (dan nilai asing) tampil sebagai zamrud. */
 export const normalizeThemePreset = (preset?: string): string =>
   THEME_PRESETS.some((p) => p.id === preset) ? (preset as string) : 'zamrud';
+
+/* ---------- Sekretariat: nomor surat, template, arsip ---------- */
+
+export const DEFAULT_LETTER_NUMBER_FORMAT = '{nomor}/SK/{bulan}/{tahun}';
+
+export const defaultLetterSettings = (mosqueId: string): LetterSettings => ({
+  mosqueId, chairName: '', secretaryName: '', numberFormat: DEFAULT_LETTER_NUMBER_FORMAT,
+});
+export const defaultLetterCounter = (mosqueId: string): LetterCounter => ({
+  mosqueId, year: 0, lastSeq: 0,
+});
+
+const ROMAN_MONTHS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+/** Bulan 1-12 -> Romawi (I..XII); di luar itu ''. */
+export const romanMonth = (month: number): string =>
+  Number.isInteger(month) && month >= 1 && month <= 12 ? ROMAN_MONTHS[month - 1] : '';
+
+const ID_MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli',
+  'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+/** `YYYY-MM-DD` -> `27 Desember 2026`; tidak valid -> ''. */
+export function formatIndonesianDate(isoDate: string): string {
+  const local = localDateMatch(isoDate);
+  if (!local) return '';
+  return `${local.day} ${ID_MONTHS[local.month - 1]} ${local.year}`;
+}
+
+/**
+ * Nomor surat dari format pengaturan. Placeholder: {nomor} urut 3 digit,
+ * {bulan} Romawi dari tanggal surat, {tahun} tahun tanggal surat,
+ * {kode} kode jenis surat. Format kosong memakai bawaan.
+ */
+export function formatLetterNumber(
+  format: string, seq: number, isoDate: string, kode = 'SK',
+): string {
+  const local = localDateMatch(isoDate);
+  const values: Record<string, string> = {
+    nomor: String(Math.max(0, Math.trunc(seq) || 0)).padStart(3, '0'),
+    bulan: local ? romanMonth(local.month) : '',
+    tahun: local ? String(local.year) : '',
+    kode: (kode || 'SK').trim() || 'SK',
+  };
+  return (format?.trim() || DEFAULT_LETTER_NUMBER_FORMAT)
+    .replace(/\{(nomor|bulan|tahun|kode)\}/g, (_m, key: string) => values[key]);
+}
+
+/**
+ * Nomor urut berikutnya dari doc counter (cocok rules): naik +1 bila tahun
+ * sama, reset ke 1 bila tahun surat lebih baru dari counter (atau counter
+ * belum ada). Tahun surat lebih lama dari counter -> 0 (tidak boleh:
+ * nomor tahun lama tidak bisa dijamin urut, rules menolak counter mundur).
+ */
+export function nextLetterSeq(
+  counter: Pick<LetterCounter, 'year' | 'lastSeq'> | null | undefined, year: number,
+): number {
+  if (!counter || !counter.year || counter.year < year) return 1;
+  if (counter.year > year) return 0;
+  const last = Math.trunc(Number(counter.lastSeq)) || 0;
+  return Math.max(0, last) + 1;
+}
+
+export interface BuiltinLetterTemplate {
+  key: string; name: string; subject: string; body: string; kode: string;
+}
+/** Template bawaan; hasil edit pengurus disimpan menimpa (builtinKey sama). */
+export const BUILTIN_LETTER_TEMPLATES: BuiltinLetterTemplate[] = [
+  {
+    key: 'undangan-rapat', name: 'Undangan Rapat', kode: 'UND',
+    subject: 'Undangan Rapat',
+    body: 'Assalamu’alaikum warahmatullahi wabarakatuh.\n\n'
+      + 'Dengan hormat, kami mengundang Bapak/Ibu {nama} untuk menghadiri rapat '
+      + 'dalam rangka {keperluan}, yang insya Allah dilaksanakan pada {tanggal} '
+      + 'di {tempat}.\n\n'
+      + 'Mengingat pentingnya acara tersebut, kami mengharapkan kehadiran '
+      + 'Bapak/Ibu tepat pada waktunya.\n\n'
+      + 'Demikian undangan ini kami sampaikan. Atas perhatian dan kehadirannya '
+      + 'kami ucapkan terima kasih.\n\n'
+      + 'Wassalamu’alaikum warahmatullahi wabarakatuh.',
+  },
+  {
+    key: 'surat-keputusan', name: 'Surat Keputusan', kode: 'SK',
+    subject: 'Surat Keputusan',
+    body: 'Assalamu’alaikum warahmatullahi wabarakatuh.\n\n'
+      + 'Berdasarkan musyawarah pengurus, dengan ini diputuskan bahwa {nama} '
+      + 'ditetapkan untuk {keperluan}, terhitung mulai {tanggal} di {tempat}.\n\n'
+      + 'Keputusan ini berlaku sejak tanggal ditetapkan. Apabila di kemudian '
+      + 'hari terdapat kekeliruan, keputusan ini akan ditinjau kembali.\n\n'
+      + 'Demikian surat keputusan ini dibuat untuk dipergunakan sebagaimana '
+      + 'mestinya.\n\n'
+      + 'Wassalamu’alaikum warahmatullahi wabarakatuh.',
+  },
+  {
+    key: 'permohonan', name: 'Permohonan', kode: 'PMH',
+    subject: 'Permohonan',
+    body: 'Assalamu’alaikum warahmatullahi wabarakatuh.\n\n'
+      + 'Dengan hormat, kami mengajukan permohonan kepada {nama} terkait '
+      + '{keperluan}, yang insya Allah dilaksanakan pada {tanggal} di {tempat}.\n\n'
+      + 'Besar harapan kami permohonan ini dapat dikabulkan. Atas perhatian '
+      + 'dan bantuan Bapak/Ibu kami ucapkan terima kasih.\n\n'
+      + 'Wassalamu’alaikum warahmatullahi wabarakatuh.',
+  },
+  {
+    key: 'keterangan', name: 'Keterangan', kode: 'KET',
+    subject: 'Surat Keterangan',
+    body: 'Assalamu’alaikum warahmatullahi wabarakatuh.\n\n'
+      + 'Yang bertanda tangan di bawah ini menerangkan bahwa {nama} benar '
+      + 'tercatat untuk keperluan {keperluan}, pada {tanggal} di {tempat}.\n\n'
+      + 'Demikian surat keterangan ini dibuat dengan sebenarnya untuk '
+      + 'dipergunakan sebagaimana mestinya.\n\n'
+      + 'Wassalamu’alaikum warahmatullahi wabarakatuh.',
+  },
+  {
+    key: 'panitia-phbi', name: 'Panitia PHBI', kode: 'PHBI',
+    subject: 'Pembentukan Panitia PHBI',
+    body: 'Assalamu’alaikum warahmatullahi wabarakatuh.\n\n'
+      + 'Dalam rangka menyambut {keperluan}, dengan ini kami menetapkan '
+      + '{nama} sebagai panitia pelaksana, yang insya Allah dilaksanakan '
+      + 'pada {tanggal} di {tempat}.\n\n'
+      + 'Panitia bertugas mempersiapkan dan melaksanakan kegiatan tersebut '
+      + 'dengan sebaik-baiknya, serta melaporkan hasilnya kepada pengurus.\n\n'
+      + 'Demikian surat ini dibuat. Atas perhatian dan kerja samanya kami '
+      + 'ucapkan terima kasih.\n\n'
+      + 'Wassalamu’alaikum warahmatullahi wabarakatuh.',
+  },
+];
+export const builtinTemplateOf = (key: string): BuiltinLetterTemplate | undefined =>
+  BUILTIN_LETTER_TEMPLATES.find((t) => t.key === key);
+/** Kode {kode} per jenis surat; template sendiri/bebas = UMUM. */
+export const letterKindCode = (kind: string): string =>
+  builtinTemplateOf(kind)?.kode || 'UMUM';
+export const letterKindLabel = (kind: string): string =>
+  builtinTemplateOf(kind)?.name
+  || (kind === 'bebas' ? 'Surat Bebas' : kind === 'custom' ? 'Template Sendiri' : kind || 'Surat');
+
+export interface LetterPlaceholders {
+  nama?: string; tanggal?: string; keperluan?: string; tempat?: string;
+}
+/**
+ * Ganti {nama} {tanggal} {keperluan} {tempat} dari field form.
+ * {tanggal} menerima YYYY-MM-DD dan tampil panjang (27 Desember 2026).
+ * Field kosong: placeholder dibiarkan agar terlihat belum diisi.
+ */
+export function renderLetterTemplate(body: string, values: LetterPlaceholders): string {
+  const tanggal = values.tanggal ? formatIndonesianDate(values.tanggal) || values.tanggal : '';
+  const map: Record<string, string> = {
+    nama: (values.nama || '').trim(),
+    tanggal: tanggal.trim(),
+    keperluan: (values.keperluan || '').trim(),
+    tempat: (values.tempat || '').trim(),
+  };
+  return (body || '').replace(/\{(nama|tanggal|keperluan|tempat)\}/g,
+    (match, key: string) => map[key] || match);
+}
+/** Placeholder yang masih tersisa di isi surat (belum diganti). */
+export const remainingPlaceholders = (body: string): string[] =>
+  [...new Set([...(body || '').matchAll(/\{(nama|tanggal|keperluan|tempat)\}/g)].map((m) => m[0]))];
+
+export function normalizeLetterSettings(value: unknown, mosqueId: string): LetterSettings {
+  const v = asRecord(value);
+  return {
+    mosqueId: asString(v.mosqueId) || mosqueId,
+    chairName: asString(v.chairName),
+    secretaryName: asString(v.secretaryName),
+    numberFormat: asString(v.numberFormat).trim() || DEFAULT_LETTER_NUMBER_FORMAT,
+    updatedAt: v.updatedAt,
+    updatedBy: typeof v.updatedBy === 'string' ? v.updatedBy : undefined,
+  };
+}
+export function normalizeLetterCounter(value: unknown, mosqueId: string): LetterCounter {
+  const v = asRecord(value);
+  return {
+    mosqueId: asString(v.mosqueId) || mosqueId,
+    year: Math.trunc(asNumber(v.year)),
+    lastSeq: Math.max(0, Math.trunc(asNumber(v.lastSeq))),
+    updatedAt: v.updatedAt,
+    updatedBy: typeof v.updatedBy === 'string' ? v.updatedBy : undefined,
+  };
+}
+export function normalizeLetterTemplate(value: unknown): LetterTemplate {
+  const v = asRecord(value);
+  return {
+    id: asString(v.id), mosqueId: asString(v.mosqueId),
+    name: asString(v.name), subject: asString(v.subject), body: asString(v.body),
+    builtinKey: asString(v.builtinKey),
+    createdBy: typeof v.createdBy === 'string' ? v.createdBy : undefined,
+    createdAt: v.createdAt, updatedAt: v.updatedAt,
+    updatedBy: typeof v.updatedBy === 'string' ? v.updatedBy : undefined,
+  };
+}
+export function normalizeLetter(value: unknown, timeZone = DEFAULT_ADMIN_TIME_ZONE): Letter {
+  const v = asRecord(value);
+  return {
+    id: asString(v.id), mosqueId: asString(v.mosqueId),
+    number: asString(v.number),
+    seq: Math.max(0, Math.trunc(asNumber(v.seq))),
+    year: Math.trunc(asNumber(v.year)),
+    templateId: asString(v.templateId), kind: asString(v.kind),
+    title: asString(v.title), subject: asString(v.subject),
+    recipient: asString(v.recipient),
+    date: dateInputValue(v.date, timeZone),
+    body: asString(v.body),
+    signerName: asString(v.signerName), signerRole: asString(v.signerRole),
+    createdBy: typeof v.createdBy === 'string' ? v.createdBy : undefined,
+    createdAt: v.createdAt, updatedAt: v.updatedAt,
+    updatedBy: typeof v.updatedBy === 'string' ? v.updatedBy : undefined,
+  };
+}
+
+/* ---------- Inventaris: status, ketersediaan, pinjam/kembali ---------- */
+
+export const INVENTORY_PHOTO_LIMIT = 200000;
+export const INVENTORY_CONDITIONS: { id: InventoryCondition; label: string }[] = [
+  { id: 'baik', label: 'Baik' },
+  { id: 'servis', label: 'Servis' },
+  { id: 'rusak', label: 'Rusak' },
+];
+export const inventoryConditionLabel = (condition: string): string =>
+  INVENTORY_CONDITIONS.find((c) => c.id === condition)?.label || condition || '-';
+
+/** Total unit yang sedang dipinjam (belum ada tanggal kembali). */
+export const borrowedQtyOf = (loans: InventoryLoan[]): number =>
+  (loans || []).filter((l) => !l.returnedDate)
+    .reduce((sum, l) => sum + Math.max(0, Math.trunc(Number(l.qty)) || 0), 0);
+/** Unit yang bisa dipinjam sekarang; tidak pernah negatif. */
+export const inventoryAvailable = (item: Pick<InventoryItem, 'qty' | 'borrowedQty'>): number =>
+  Math.max(0, (Math.trunc(Number(item.qty)) || 0) - Math.max(0, Math.trunc(Number(item.borrowedQty)) || 0));
+export type InventoryStatus = 'tersedia' | 'dipinjam';
+export const inventoryStatus = (item: Pick<InventoryItem, 'borrowedQty'>): InventoryStatus =>
+  (Number(item.borrowedQty) || 0) > 0 ? 'dipinjam' : 'tersedia';
+
+/** Pesan error pinjam, atau '' bila boleh. Jumlah tidak melebihi tersedia. */
+export function validateLoan(
+  item: Pick<InventoryItem, 'qty' | 'borrowedQty'>, borrower: string, qty: number,
+): string {
+  if (!borrower.trim()) return 'Nama peminjam wajib diisi.';
+  if (!Number.isInteger(qty) || qty < 1) return 'Jumlah pinjam minimal 1.';
+  const available = inventoryAvailable(item);
+  if (qty > available) {
+    return available > 0
+      ? `Jumlah melebihi yang tersedia (${available}).`
+      : 'Barang sedang tidak tersedia.';
+  }
+  return '';
+}
+/** Barang sesudah dipinjam: riwayat bertambah, borrowedQty dihitung ulang. */
+export function applyLoan(item: InventoryItem, loan: InventoryLoan): InventoryItem {
+  const loans = [...(item.loans || []), loan];
+  return { ...item, loans, borrowedQty: borrowedQtyOf(loans) };
+}
+/** Barang sesudah satu pinjaman dikembalikan pada tanggal tertentu. */
+export function applyReturn(
+  item: InventoryItem, loanId: string, returnedDate: string,
+): InventoryItem {
+  const loans = (item.loans || []).map((l) =>
+    l.id === loanId && !l.returnedDate ? { ...l, returnedDate } : l);
+  return { ...item, loans, borrowedQty: borrowedQtyOf(loans) };
+}
+
+export function normalizeInventoryItem(
+  value: unknown, timeZone = DEFAULT_ADMIN_TIME_ZONE,
+): InventoryItem {
+  const v = asRecord(value);
+  const condition = INVENTORY_CONDITIONS.some((c) => c.id === v.condition)
+    ? v.condition as InventoryCondition : 'baik';
+  const loans: InventoryLoan[] = (Array.isArray(v.loans) ? v.loans : []).map((raw) => {
+    const l = asRecord(raw);
+    return {
+      id: asString(l.id), borrower: asString(l.borrower),
+      qty: Math.max(0, Math.trunc(asNumber(l.qty))),
+      date: dateInputValue(l.date, timeZone),
+      returnedDate: dateInputValue(l.returnedDate, timeZone),
+    };
+  }).filter((l) => l.id || l.borrower);
+  return {
+    id: asString(v.id), mosqueId: asString(v.mosqueId),
+    name: asString(v.name),
+    qty: Math.max(0, Math.trunc(asNumber(v.qty))),
+    condition, location: asString(v.location),
+    photoUrl: asString(v.photoUrl), note: asString(v.note),
+    // Riwayat adalah sumber kebenaran; borrowedQty lama hanya dipakai
+    // bila riwayat kosong (data belum lengkap).
+    borrowedQty: loans.length ? borrowedQtyOf(loans)
+      : Math.max(0, Math.trunc(asNumber(v.borrowedQty))),
+    loans,
+    createdBy: typeof v.createdBy === 'string' ? v.createdBy : undefined,
+    createdAt: v.createdAt, updatedAt: v.updatedAt,
+    updatedBy: typeof v.updatedBy === 'string' ? v.updatedBy : undefined,
+  };
+}
+
+/* ---------- Galeri: batas foto tampil + draft remaja ---------- */
+
+export const GALLERY_THUMB_LIMIT = 60000;
+export const GALLERY_PHOTO_LIMIT = 500000;
+/** Foto tampil (approved + isActive) di atas ini diberi peringatan, tidak dihapus diam-diam. */
+export const GALLERY_VISIBLE_LIMIT = 30;
+export const galleryVisibleCount = (items: GalleryItem[]): number =>
+  (items || []).filter((g) => g.status === 'approved' && g.isActive).length;
+export const galleryOverLimit = (items: GalleryItem[]): boolean =>
+  galleryVisibleCount(items) > GALLERY_VISIBLE_LIMIT;
+/** Remaja hanya melihat draft miliknya; humas/admin melihat semua. */
+export const visibleGalleryFor = (
+  role: MenuRole, items: GalleryItem[], actorUid: string,
+): GalleryItem[] => (role === 'remaja'
+  ? (items || []).filter((g) => g.status === 'draft' && Boolean(actorUid) && g.createdBy === actorUid)
+  : items || []);
+
+export function normalizeGalleryItem(
+  value: unknown, timeZone = DEFAULT_ADMIN_TIME_ZONE,
+): GalleryItem {
+  const v = asRecord(value);
+  return {
+    id: asString(v.id), mosqueId: asString(v.mosqueId),
+    title: asString(v.title),
+    date: dateInputValue(v.date, timeZone),
+    thumbUrl: asString(v.thumbUrl), photoUrl: asString(v.photoUrl),
+    isActive: v.isActive === true, showOnTv: v.showOnTv === true,
+    status: v.status === 'draft' ? 'draft' : 'approved',
+    createdBy: typeof v.createdBy === 'string' ? v.createdBy : undefined,
+    createdAt: v.createdAt, updatedAt: v.updatedAt,
+    updatedBy: typeof v.updatedBy === 'string' ? v.updatedBy : undefined,
+  };
+}

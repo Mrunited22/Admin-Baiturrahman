@@ -684,3 +684,57 @@ label.check{border:1px solid var(--border);background:var(--surface2);border-rad
   .summary-grid{grid-template-columns:repeat(2,1fr)}
   .theme-grid{grid-template-columns:repeat(2,1fr)}
 }
+
+/* Paket 1: Sekretariat (surat A4), Inventaris, Galeri */
+.template-form{margin-top:18px;border-top:1px solid var(--border);padding-top:16px}
+.template-form h4{margin:0}
+.letter-print-wrap{display:flex;flex-direction:column;gap:12px}
+.letter-sheet{background:#fff;color:#1c2a24;width:min(210mm,100%);margin:0 auto;
+  padding:18mm 20mm;border:1px solid var(--border);box-shadow:var(--shadow);
+  font-family:Georgia,"Times New Roman",serif;font-size:12pt;line-height:1.6}
+.letter-kop{display:flex;gap:16px;align-items:center;border-bottom:3px double #12352a;padding-bottom:12px}
+.letter-kop img{width:72px;height:72px;object-fit:contain;flex:0 0 auto}
+.letter-kop strong{display:block;font-size:20pt;line-height:1.2;text-transform:uppercase}
+.letter-kop span{display:block;font-size:11pt;color:#44524a}
+.letter-title{text-align:center;text-transform:uppercase;text-decoration:underline;
+  font-size:14pt;margin:22px 0 16px;color:#1c2a24}
+.letter-meta{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.letter-subject,.letter-recipient{margin:6px 0 0}
+.letter-body{margin-top:16px;text-align:justify}
+.letter-body p{margin:0 0 12px}
+.letter-signer{margin:36px 0 0 auto;width:fit-content;min-width:220px;text-align:left}
+.letter-signer span{display:block}
+.letter-signer strong{display:block;margin-top:72px;text-decoration:underline}
+.inventory-list .inventory-item{align-items:flex-start}
+.inventory-thumb{width:76px;height:76px;object-fit:cover;border-radius:12px;border:1px solid var(--border);flex:0 0 auto}
+.inventory-thumb.placeholder{display:flex;align-items:center;justify-content:center;
+  background:var(--surface2);color:var(--muted)}
+.inventory-info{flex:1;min-width:min(320px,100%)}
+.loan-history{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.loan-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;
+  border-top:1px dashed var(--border);padding-top:6px;font-size:.88rem}
+.loan-form{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px;
+  border:1px solid var(--border);background:var(--surface2);border-radius:14px;padding:12px}
+.loan-form .row-actions{grid-column:1/-1}
+.image-field .image-preview.square{width:132px;height:132px}
+@media(max-width:640px){
+  .letter-sheet{padding:22px 18px;font-size:11pt}
+  .letter-kop img{width:52px;height:52px}
+  .letter-kop strong{font-size:15pt}
+  .loan-form{grid-template-columns:1fr}
+  .inventory-thumb{width:60px;height:60px}
+}
+@media print{
+  /* Cetak surat: hanya lembar surat yang tampil (PDF via dialog browser). */
+  body.print-letter{background:#fff}
+  body.print-letter .sidebar,body.print-letter .topbar,body.print-letter .bottom-nav,
+  body.print-letter .demo-banner,body.print-letter .warn-banner,
+  body.print-letter .error-banner,body.print-letter .toast,
+  body.print-letter .no-print{display:none!important}
+  body.print-letter .main{padding:0}
+  body.print-letter .page{max-width:none}
+  body.print-letter .page>*:not(.letter-print-wrap){display:none!important}
+  body.print-letter .letter-print-wrap{border:0;box-shadow:none;padding:0;background:#fff}
+  body.print-letter .letter-sheet{border:0;box-shadow:none;width:100%;min-height:297mm}
+  @page{size:A4;margin:0}
+}

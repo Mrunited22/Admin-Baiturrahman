@@ -40,6 +40,12 @@ mosques/{mosqueId}/public_transactions/{transactionId}
 mosques/{mosqueId}/transactions/{transactionId}
 mosques/{mosqueId}/pending_infaq/{pendingId}
 mosques/{mosqueId}/audit_logs/{logId}
+mosques/{mosqueId}/meta/letter_settings
+mosques/{mosqueId}/meta/letter_counter
+mosques/{mosqueId}/letters/{letterId}
+mosques/{mosqueId}/letter_templates/{templateId}
+mosques/{mosqueId}/inventory/{itemId}
+mosques/{mosqueId}/gallery/{photoId}
 users/{uid}
 memberships/{uid}_{mosqueId}
 ```
@@ -352,3 +358,166 @@ portal+admin bersama sesudah rules. Jangan hidupkan pemilih preset baru
 di admin sebelum portal bisa menampilkannya. Sesudah deploy, uji sekali:
 simpan tema tiap preset, simpan section lain dengan config legacy, draft
 remaja tidak bisa aktif sendiri, humas mengaktifkan draft.
+
+## Tambahan Paket 1 (27 Desember 2026 WITA): surat, inventaris, galeri
+
+Koleksi baru di bawah `mosques/{mosqueId}/`. Pola umum sama dengan koleksi
+existing: exact-keys (field asing ditolak rules), `mosqueId` wajib cocok
+path, `createdAt`/`updatedAt` wajib `serverTimestamp()`, `createdBy` wajib
+UID penulis dan tidak berubah pada update, `updatedBy` opsional pada
+koleksi tetapi bila ditulis wajib UID penulis (pada dokumen meta surat
+`updatedBy` wajib). Audit memakai skema tunggal existing dengan `entity`
+`letters`/`letter_templates`/`inventory`/`gallery` dan `detail` maks 500.
+Admin selalu menulis `updatedBy` UID penulis pada create dan update:
+update parsial tanpa `updatedBy` pada dokumen yang sudah punya `updatedBy`
+penulis lain akan ditolak karena nilai lama tertinggal di dokumen hasil
+merge. Query list harus membuktikan haknya di filter: admin/humas filter
+`mosqueId ==`, remaja daftar draft galeri filter `mosqueId ==` +
+`createdBy == UID sendiri` + `status == 'draft'`, publik galeri sesuai
+query di bawah. Bendahara tidak punya akses koleksi baru ini (kecuali
+membaca galeri yang memang publik, seperti jamaah).
+
+### Surat keluar (`letters/{letterId}`) — admin+humas saja, tidak publik
+
+```ts
+{
+  mosqueId,
+  number: string,        // maks 60, tidak kosong, mis. hasil numberFormat
+  seq: int,              // >=1, maks 999999
+  year: int,             // 1900..2200
+  templateId: string,    // maks 80, '' bila tanpa template
+  kind: string,          // maks 40, '' boleh
+  title: string,         // maks 160, tidak kosong
+  subject: string,       // maks 200
+  recipient: string,     // maks 160
+  date: 'YYYY-MM-DD',
+  body: string,          // maks 20000
+  signerName: string,    // maks 120
+  signerRole: string,    // maks 80
+  createdBy, createdAt, updatedAt, updatedBy?
+}
+```
+
+Baca/tulis/hapus hanya admin+humas aktif. Rules tidak menegakkan keunikan
+`number`/`seq` antar dokumen; nomor diambil dari counter di bawah dalam
+transaksi yang sama agar tidak dobel.
+
+### Template surat (`letter_templates/{templateId}`) — admin+humas saja
+
+```ts
+{
+  mosqueId,
+  name: string,          // maks 120, tidak kosong
+  subject: string,       // maks 200
+  body: string,          // maks 20000
+  builtinKey: string,    // maks 40, '' untuk template buatan pengurus
+  createdBy, createdAt, updatedAt, updatedBy?
+}
+```
+
+### Meta surat
+
+`meta/letter_settings` (baca/tulis admin+humas, hapus ditolak):
+
+```ts
+{
+  mosqueId,
+  chairName: string,       // maks 120
+  secretaryName: string,   // maks 120
+  numberFormat: string,    // maks 80
+  updatedAt,               // serverTimestamp()
+  updatedBy                // wajib UID penulis
+}
+```
+
+`meta/letter_counter` (baca/tulis admin+humas, hapus ditolak):
+
+```ts
+{
+  mosqueId,
+  year: int,        // 1900..2200
+  lastSeq: int,     // >=0, maks 999999
+  updatedAt,        // serverTimestamp()
+  updatedBy         // wajib UID penulis
+}
+```
+
+Counter hanya boleh naik, ditegakkan rules: buat awal `lastSeq` 0 atau 1;
+update hanya `lastSeq = lama + 1` pada tahun yang sama, atau reset
+`lastSeq = 1` pada tahun yang lebih baru. Turun, lompat, tidak naik, dan
+tahun mundur ditolak. Koreksi manual hanya lewat Firebase Console/Admin
+SDK. Pola `meta/config` dan `meta/dashboard_summary` tidak berubah;
+dokumen meta lain tetap ditolak.
+
+### Inventaris (`inventory/{itemId}`) — admin+humas saja
+
+```ts
+{
+  mosqueId,
+  name: string,          // maks 160, tidak kosong
+  qty: int,              // 0..1000000
+  condition: 'baik'|'servis'|'rusak',
+  location: string,      // maks 160
+  photoUrl: string,      // data URI gambar maks 200000, atau ''
+  note: string,          // maks 500
+  borrowedQty: int,      // 0..qty (ditegakkan rules)
+  loans: [               // maks 100 elemen
+    { borrower: string /* maks 120, tidak kosong */,
+      qty: int /* >=1 */,
+      date: 'YYYY-MM-DD',
+      returnedDate: 'YYYY-MM-DD' | '' /* '' = belum kembali */ }
+  ],
+  createdBy, createdAt, updatedAt, updatedBy?
+}
+```
+
+Foto inventaris hanya data URI hasil kompres admin atau kosong, bukan URL
+https. Rules memeriksa bentuk 10 elemen `loans` pertama (tidak ada loop di
+Rules; pola sama dengan `bankAccounts` 0..4) dan tidak bisa menjumlah
+`loans` untuk mencocokkan `borrowedQty` — admin wajib memvalidasi seluruh
+elemen dan konsistensi `borrowedQty` sebelum menulis.
+
+### Galeri (`gallery/{photoId}`)
+
+```ts
+{
+  mosqueId,
+  title: string,       // maks 160, tidak kosong
+  date: 'YYYY-MM-DD',
+  thumbUrl: string,    // data URI gambar maks 60000, wajib ada
+  photoUrl: string,    // data URI gambar maks 500000, wajib ada
+  isActive: boolean,
+  showOnTv: boolean,
+  status: 'approved'|'draft',
+  createdBy, createdAt, updatedAt, updatedBy?
+}
+```
+
+Foto galeri hanya data URI hasil kompres admin, bukan URL https.
+
+- Publik (anonim/jamaah): baca hanya `status == 'approved'` dan
+  `isActive == true`.
+- Admin+humas: baca/tulis/hapus semua, termasuk approve draft remaja
+  (mengubah `status` menjadi `approved` dan/atau `isActive` menjadi
+  `true`; `createdBy` remaja tidak berubah).
+- Remaja aktif: hanya membuat draft miliknya (`createdBy` = UID sendiri,
+  `status: 'draft'`, `isActive: false`, `showOnTv: false`), dan
+  membaca/mengubah/menghapus draft miliknya saja. Remaja tidak bisa
+  approve, mengaktifkan, menayangkan ke TV, atau menyentuh draft orang
+  lain / foto yang sudah approved.
+- Bendahara: tanpa akses tulis/baca internal; hanya galeri publik.
+
+### Query galeri portal dan indeks Paket 1
+
+Query publik portal galeri: `mosqueId ==`, `status == 'approved'`,
+`isActive == true`, `orderBy date desc`, `limit` — butuh composite index
+`gallery(mosqueId, status, isActive, date desc)`, sudah ditambah ke
+`firestore.indexes.json`. Index ini **harus dibuat dan berstatus Ready
+sebelum portal galeri live**, mengikuti urutan deploy existing: indexes
+dulu → rules → admin/portal. Tanpa index, query itu gagal
+`FAILED_PRECONDITION`; alternatif tanpa index gabungan (query dua equality
+lalu urutkan di klien) tidak dipakai karena urutan tanggal + limit di
+server adalah kontraknya. Koleksi surat/template/inventaris tidak butuh
+composite index baru selama admin query per `mosqueId` saja dan mengurutkan
+di klien; query admin `mosqueId + orderBy ...` akan butuh index tambahan
+dan harus dikoordinasikan sebelum dipakai.

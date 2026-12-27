@@ -15,23 +15,35 @@ import {
   HeartHandshake, KeyRound, ArchiveRestore, Tv,
   RefreshCw, Moon, Sun, ShieldAlert, Eye, Save, Printer, AlertTriangle, Info,
   PlayCircle, ArrowUp, ArrowDown, MoreHorizontal, ChevronRight,
-  EyeOff, Copy, Mail, UserPlus,
+  EyeOff, Copy, Mail, UserPlus, FileText, Package, Images, Undo2,
 } from 'lucide-react';
 import { auth, db, firebaseConfig, firebaseReady, MOSQUE_ID } from './firebase';
 import { demoData, exampleConfig } from './demo';
 import type {
-  AdminData, AuditLog, Banner, CollectionLoadStatus, DashboardSummary, FridayOfficer, Membership,
+  AdminData, AuditLog, Banner, CollectionLoadStatus, DashboardSummary, FridayOfficer,
+  GalleryItem, InventoryItem, Letter, LetterSettings, LetterTemplate, Membership,
   MosqueConfig, MosqueEvent, PendingInfaq, PortalContent, Role, Transaction,
 } from './types';
 import {
-  applyPaths, applySummaryDelta, canDeleteContentItem, canEditContentItem, canPublishContentItem,
+  applyLoan, applyPaths, applyReturn, applySummaryDelta, BUILTIN_LETTER_TEMPLATES,
+  canDeleteContentItem, canEditContentItem, canPublishContentItem,
   canonicalYoutubeUrl, computeSummary, CONFIG_SIZE_LIMIT,
+  defaultLetterCounter, defaultLetterSettings, DEFAULT_LETTER_NUMBER_FORMAT,
   diffPaths, displaySummary, effectiveFeatures, estimateBytes, explicitFeaturePaths, extractEmbedSrc,
-  FEATURE_KEYS, HTTPS_MESSAGE, isUploadedImage,
-  MENU_ORDER, MENU_ROLES, mergeConfig, normalizeBanner, normalizeEvent, normalizeFridayOfficer,
+  FEATURE_KEYS, formatIndonesianDate, formatLetterNumber,
+  GALLERY_PHOTO_LIMIT, GALLERY_THUMB_LIMIT, GALLERY_VISIBLE_LIMIT,
+  galleryOverLimit, galleryVisibleCount, HTTPS_MESSAGE,
+  INVENTORY_CONDITIONS, INVENTORY_PHOTO_LIMIT, inventoryAvailable,
+  inventoryConditionLabel, inventoryStatus, isUploadedImage,
+  letterKindCode, letterKindLabel,
+  MENU_ORDER, MENU_ROLES, mergeConfig, nextLetterSeq,
+  normalizeBanner, normalizeEvent, normalizeFridayOfficer, normalizeGalleryItem,
+  normalizeInventoryItem, normalizeLetter, normalizeLetterCounter,
+  normalizeLetterSettings, normalizeLetterTemplate,
   normalizeThemePreset, openingDelta, publicInfaqDescription,
-  publicTxDescription, storedUrlError, THEME_PRESETS,
-  txDelta, validImageSource, validStoredUrl, videoKindOf, youtubeId, youtubeThumb,
+  publicTxDescription, remainingPlaceholders, renderLetterTemplate,
+  storedUrlError, THEME_PRESETS, txDelta, validateLoan, validImageSource,
+  validStoredUrl, videoKindOf, visibleGalleryFor, youtubeId, youtubeThumb,
   type MenuId, type SummaryDelta,
 } from './logic';
 
@@ -394,11 +406,13 @@ type Page = MenuId;
 
 const MENU_LABELS: Record<Page, string> = {
   dashboard: 'Beranda', foto: 'Foto & Tema', jadwal: 'Jadwal', poster: 'Poster & TV',
+  sekretariat: 'Sekretariat', inventaris: 'Inventaris', galeri: 'Galeri',
   kas: 'Kas', video: 'Video', layanan: 'Layanan', pengurus: 'Pengurus',
   akun: 'Akun', cadangan: 'Cadangan',
 };
 const MENU_ICONS: Record<Page, typeof LayoutDashboard> = {
   dashboard: LayoutDashboard, foto: Palette, jadwal: CalendarDays, poster: Tv,
+  sekretariat: FileText, inventaris: Package, galeri: Images,
   kas: Wallet, video: PlayCircle, layanan: HeartHandshake, pengurus: Users,
   akun: KeyRound, cadangan: ArchiveRestore,
 };
@@ -414,6 +428,9 @@ const LOAD_LABELS: Record<string, string> = {
   config: 'Data Masjid', dashboard_summary: 'Ringkasan kas', banners: 'Poster', events: 'Agenda',
   friday_officers: 'Petugas Jumat', transactions: 'Kas', pending_infaq: 'Infaq masuk',
   audit_logs: 'Riwayat', memberships: 'Pengurus',
+  letters: 'Arsip Surat', letter_templates: 'Template Surat',
+  letter_settings: 'Pengaturan Surat', letter_counter: 'Nomor Surat',
+  inventory: 'Inventaris', gallery: 'Galeri',
 };
 
 export default function App() {
@@ -436,6 +453,11 @@ export default function App() {
   const role: Role = membership?.role || 'remaja';
   const actorUid = DEMO ? 'demo' : user?.uid || '';
   const actorEmail = DEMO ? 'demo@contoh.id' : user?.email || '';
+  // loadData membaca role/uid terbaru tanpa memicu muat ulang tiap render:
+  // koleksi yang dimuat mengikuti jabatan (bendahara tidak memuat menu baru,
+  // remaja hanya draft galeri miliknya).
+  const roleRef = useRef(role); roleRef.current = role;
+  const actorUidRef = useRef(actorUid); actorUidRef.current = actorUid;
 
   const notify = useCallback((msg: string) => {
     setToast(msg); setError('');
@@ -494,13 +516,44 @@ export default function App() {
           return null;
         }
       };
-      const [configSnap, summarySnap, banners, events, officers, transactions, pending, auditLogs] = await Promise.all([
+      // Koleksi Paket 1 mengikuti jabatan: sekretariat/inventaris admin+humas,
+      // galeri admin+humas+remaja (remaja hanya draft miliknya, query per uid).
+      const currentRole = roleRef.current;
+      const canOffice = currentRole === 'admin' || currentRole === 'humas';
+      const emptyCol = <T,>(): Promise<{ items: T[]; hasMore: boolean }> =>
+        Promise.resolve({ items: [], hasMore: false });
+      const readGallery = async (): Promise<{ items: GalleryItem[]; hasMore: boolean }> => {
+        if (currentRole !== 'remaja') return readCol<GalleryItem>('gallery');
+        try {
+          const snap = await getDocs(query(
+            collection(db!, `${base}/gallery`),
+            where('mosqueId', '==', MOSQUE_ID),
+            where('createdBy', '==', actorUidRef.current),
+            where('status', '==', 'draft'),
+          ));
+          loadStatus.gallery = { state: 'ok', count: snap.docs.length };
+          return { items: snap.docs.map((d) => ({ id: d.id, ...(d.data() as object) }) as GalleryItem), hasMore: false };
+        } catch {
+          loadStatus.gallery = { state: 'error', count: 0 };
+          return { items: [], hasMore: false };
+        }
+      };
+      const [
+        configSnap, summarySnap, banners, events, officers, transactions, pending, auditLogs,
+        letterSettingsSnap, letterCounterSnap, letterTemplates, letters, inventory, gallery,
+      ] = await Promise.all([
         readDoc('config', `${base}/meta/config`),
         readDoc('dashboard_summary', `${base}/meta/dashboard_summary`),
         readCol<Banner>('banners'), readCol<MosqueEvent>('events'), readCol<FridayOfficer>('friday_officers'),
         readCol<Transaction>('transactions', 'date'),
         readCol<PendingInfaq>('pending_infaq', 'transferDate'),
         readCol<AuditLog>('audit_logs', 'createdAt'),
+        canOffice ? readDoc('letter_settings', `${base}/meta/letter_settings`) : Promise.resolve(null),
+        canOffice ? readDoc('letter_counter', `${base}/meta/letter_counter`) : Promise.resolve(null),
+        canOffice ? readCol<LetterTemplate>('letter_templates') : emptyCol<LetterTemplate>(),
+        canOffice ? readCol<Letter>('letters') : emptyCol<Letter>(),
+        canOffice ? readCol<InventoryItem>('inventory') : emptyCol<InventoryItem>(),
+        canOffice || currentRole === 'remaja' ? readGallery() : emptyCol<GalleryItem>(),
       ]);
       let memberships: Membership[] = [];
       try {
@@ -525,6 +578,16 @@ export default function App() {
         events: events.items.map((item) => normalizeEvent(item, timeZone)),
         officers: officers.items.map((item) => normalizeFridayOfficer(item, timeZone)),
         transactions: transactions.items, pending: pending.items, memberships, auditLogs: auditLogs.items,
+        letterSettings: letterSettingsSnap?.exists()
+          ? normalizeLetterSettings(letterSettingsSnap.data(), MOSQUE_ID)
+          : defaultLetterSettings(MOSQUE_ID),
+        letterCounter: letterCounterSnap?.exists()
+          ? normalizeLetterCounter(letterCounterSnap.data(), MOSQUE_ID)
+          : defaultLetterCounter(MOSQUE_ID),
+        letterTemplates: letterTemplates.items.map((item) => normalizeLetterTemplate(item)),
+        letters: letters.items.map((item) => normalizeLetter(item, timeZone)),
+        inventory: inventory.items.map((item) => normalizeInventoryItem(item, timeZone)),
+        gallery: gallery.items.map((item) => normalizeGalleryItem(item, timeZone)),
       });
     } catch (e) { fail(e); } finally { setLoading(false); }
   }, [fail]);
@@ -592,20 +655,31 @@ export default function App() {
     if (!db) throw new Error('Tidak bisa menyimpan. Coba lagi.');
     const batch = writeBatch(db);
     const ref = doc(db, `mosques/${MOSQUE_ID}/${col}`, item.id);
+    // Rules Paket 1: koleksi baru wajib updatedBy=UID penulis di create DAN
+    // update (update parsial tanpa updatedBy ditolak bila penulis lain).
+    const withUpdatedBy = ['letters', 'letter_templates', 'inventory', 'gallery'].includes(col);
     if (isNew) {
       const payload: Record<string, unknown> = { ...item, mosqueId: MOSQUE_ID, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), createdBy: actorUid };
+      if (withUpdatedBy) payload.updatedBy = actorUid;
       delete payload.id;
       batch.set(ref, payload);
     } else {
       // Parsial: hanya field berubah; createdAt/createdBy lama tidak dikirim ulang.
-      const lists: Record<string, { id: string }[]> = { banners: data.banners, events: data.events, friday_officers: data.officers };
+      const lists: Record<string, { id: string }[]> = {
+        banners: data.banners, events: data.events, friday_officers: data.officers,
+        letters: data.letters, letter_templates: data.letterTemplates,
+        inventory: data.inventory, gallery: data.gallery,
+      };
       const old = lists[col]?.find((x) => x.id === item.id) as Record<string, unknown> | undefined;
       const changes = old
-        ? diffPaths(old, item, { exclude: ['id', 'mosqueId', 'createdAt', 'createdBy', 'updatedAt'] })
+        ? diffPaths(old, item, { exclude: ['id', 'mosqueId', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'] })
         : { ...(item as Record<string, unknown>) };
-      delete changes.id; delete changes.createdAt; delete changes.createdBy; delete changes.updatedAt;
+      delete changes.id; delete changes.createdAt; delete changes.createdBy; delete changes.updatedAt; delete changes.updatedBy;
       if (Object.keys(changes).length === 0) { notify(`${label} tidak berubah.`); return; }
-      batch.update(ref, { ...changes, mosqueId: MOSQUE_ID, updatedAt: serverTimestamp() });
+      batch.update(ref, {
+        ...changes, mosqueId: MOSQUE_ID, updatedAt: serverTimestamp(),
+        ...(withUpdatedBy ? { updatedBy: actorUid } : {}),
+      });
     }
     batch.set(doc(collection(db, `mosques/${MOSQUE_ID}/audit_logs`)), { ...auditPayload(isNew ? 'create' : 'update', col, item.id, label), createdAt: serverTimestamp() });
     await batch.commit();
@@ -816,6 +890,9 @@ export default function App() {
             {activePage === 'foto' && <FotoPage ctx={ctx} />}
             {activePage === 'jadwal' && <JadwalPage ctx={ctx} />}
             {activePage === 'poster' && <PosterPage ctx={ctx} />}
+            {activePage === 'sekretariat' && <SekretariatPage ctx={ctx} />}
+            {activePage === 'inventaris' && <InventarisPage ctx={ctx} />}
+            {activePage === 'galeri' && <GaleriPage ctx={ctx} />}
             {activePage === 'kas' && <KasPage ctx={ctx} focusSection={pageSection} />}
             {activePage === 'video' && <VideoPage ctx={ctx} />}
             {activePage === 'layanan' && <LayananPage ctx={ctx} />}
@@ -2375,6 +2452,981 @@ function KasPage({ ctx, focusSection = '' }: { ctx: Ctx; focusSection?: string }
   );
 }
 
+/* ---------- Sekretariat: surat, template, arsip, cetak A4 ---------- */
+
+type LetterTemplateChoice = {
+  id: string; kind: string; name: string; subject: string; body: string;
+  builtinKey: string; edited: boolean;
+};
+
+function LetterSheet({ ctx, letter }: { ctx: Ctx; letter: Letter }) {
+  const profile = ctx.data!.config.profile;
+  return (
+    <article className="letter-sheet" aria-label={`Surat ${letter.number}`}>
+      <header className="letter-kop">
+        <img src={profile.logoUrl || '/icon.svg'} alt="" onError={(e) => { e.currentTarget.src = '/icon.svg'; }} />
+        <div>
+          <strong>{profile.name}</strong>
+          <span>{profile.address}</span>
+          <span>{[profile.city, profile.province].filter(Boolean).join(', ')}</span>
+        </div>
+      </header>
+      <h2 className="letter-title">{letter.title}</h2>
+      <div className="letter-meta">
+        <span>Nomor: {letter.number}</span>
+        <span>{[profile.city, formatIndonesianDate(letter.date)].filter(Boolean).join(', ')}</span>
+      </div>
+      <p className="letter-subject">Perihal: {letter.subject}</p>
+      {letter.recipient && <p className="letter-recipient">Kepada: {letter.recipient}</p>}
+      <div className="letter-body">
+        {letter.body.split(/\n{2,}/).map((paragraph, i) => (
+          <p key={i}>{paragraph.split('\n').map((line, j) => (
+            <span key={j}>{line}{j < paragraph.split('\n').length - 1 && <br />}</span>
+          ))}</p>
+        ))}
+      </div>
+      <div className="letter-signer">
+        <span>{letter.signerRole}</span>
+        <strong>{letter.signerName}</strong>
+      </div>
+    </article>
+  );
+}
+
+function SekretariatPage({ ctx }: { ctx: Ctx }) {
+  const d = ctx.data!;
+  const settings = d.letterSettings;
+  const choices: LetterTemplateChoice[] = [
+    ...BUILTIN_LETTER_TEMPLATES.map((builtin) => {
+      const override = d.letterTemplates.find((t) => t.builtinKey === builtin.key);
+      return {
+        id: `builtin_${builtin.key}`, kind: builtin.key,
+        name: override?.name || builtin.name,
+        subject: override?.subject || builtin.subject,
+        body: override?.body || builtin.body,
+        builtinKey: builtin.key, edited: Boolean(override),
+      };
+    }),
+    ...d.letterTemplates.filter((t) => !t.builtinKey).map((t) => ({
+      id: t.id, kind: 'custom', name: t.name, subject: t.subject, body: t.body,
+      builtinKey: '', edited: false,
+    })),
+    { id: 'bebas', kind: 'bebas', name: 'Surat Bebas (dari kosong)', subject: '', body: '', builtinKey: '', edited: false },
+  ];
+  const [templateId, setTemplateId] = useState(choices[0].id);
+  const choice = choices.find((c) => c.id === templateId) || choices[0];
+  const [form, setForm] = useState({
+    title: choices[0].name, subject: choices[0].subject, recipient: '',
+    keperluan: '', tempat: '', date: todayIso(), signerRole: 'Ketua',
+    body: renderLetterTemplate(choices[0].body, { tanggal: todayIso() }),
+  });
+  const [bodyDirty, setBodyDirty] = useState(false);
+  const [printLetter, setPrintLetter] = useState<Letter | null>(null);
+  const [search, setSearch] = useState('');
+  const [templateForm, setTemplateForm] = useState<LetterTemplate | null>(null);
+  const [settingsForm, setSettingsForm] = useState<LetterSettings>(settings);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setSettingsForm(d.letterSettings); }, [d.letterSettings]);
+
+  const renderBody = (raw: string, next: typeof form) => renderLetterTemplate(raw, {
+    nama: next.recipient, tanggal: next.date,
+    keperluan: next.keperluan, tempat: next.tempat,
+  });
+  const patchForm = (patch: Partial<typeof form>) => {
+    setForm((current) => {
+      const next = { ...current, ...patch };
+      if (!bodyDirty && !('body' in patch)) next.body = renderBody(choice.body, next);
+      return next;
+    });
+  };
+  const pickTemplate = (id: string) => {
+    const next = choices.find((c) => c.id === id) || choices[0];
+    setTemplateId(id);
+    setBodyDirty(false);
+    setForm((current) => ({
+      ...current,
+      title: next.kind === 'bebas' ? '' : next.name,
+      subject: next.subject,
+      body: renderBody(next.body, current),
+    }));
+  };
+
+  const signerNameOf = (s: LetterSettings, signerRole: string) =>
+    (signerRole === 'Sekretaris' ? s.secretaryName : s.chairName).trim();
+
+  const createLetter = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    const title = form.title.trim(); const subject = form.subject.trim();
+    const recipient = form.recipient.trim(); const body = form.body.trim();
+    if (!title) return ctx.fail(new Error('Judul surat wajib diisi.'));
+    if (!subject) return ctx.fail(new Error('Perihal wajib diisi.'));
+    if (!recipient) return ctx.fail(new Error('Penerima wajib diisi.'));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date) || !formatIndonesianDate(form.date)) {
+      return ctx.fail(new Error('Tanggal surat tidak benar.'));
+    }
+    if (!body) return ctx.fail(new Error('Isi surat wajib diisi.'));
+    if (title.length > 180 || subject.length > 300 || recipient.length > 200 || body.length > 20000) {
+      return ctx.fail(new Error('Judul/perihal/penerima/isi surat terlalu panjang.'));
+    }
+    if (!signerNameOf(settings, form.signerRole)) {
+      return ctx.fail(new Error(`Nama ${form.signerRole.toLowerCase()} belum diisi. Isi di Pengaturan Surat di bawah.`));
+    }
+    const left = remainingPlaceholders(body);
+    if (left.length && !window.confirm(`Isi surat masih mengandung ${left.join(' ')}. Tetap buat surat?`)) return;
+    const year = Number(form.date.slice(0, 4));
+    const kind = choice.kind;
+    const kode = letterKindCode(kind);
+    const baseLetter: Letter = {
+      id: uid(), mosqueId: MOSQUE_ID, number: '', seq: 0, year,
+      templateId: kind === 'bebas' ? '' : choice.id, kind,
+      title, subject, recipient, date: form.date, body,
+      signerName: signerNameOf(settings, form.signerRole), signerRole: form.signerRole,
+      createdBy: ctx.actorUid, updatedBy: ctx.actorUid,
+    };
+    setBusy(true);
+    try {
+      if (ctx.demo) {
+        const seq = nextLetterSeq(d.letterCounter, year);
+        if (!seq) throw new Error('Tahun surat lebih lama dari nomor terakhir. Pakai tanggal tahun berjalan atau lebih baru.');
+        const letter = { ...baseLetter, seq, number: formatLetterNumber(settings.numberFormat, seq, form.date, kode) };
+        ctx.setData((p) => p ? {
+          ...p, letters: [letter, ...p.letters],
+          letterCounter: { mosqueId: MOSQUE_ID, year, lastSeq: seq, updatedBy: ctx.actorUid },
+        } : p);
+        ctx.pushAuditLocal('create', 'letters', letter.id, `Surat ${letter.number} — ${subject}`);
+        setPrintLetter(letter);
+        ctx.notify(`Surat ${letter.number} tersimpan (demo).`);
+        return;
+      }
+      if (!db) throw new Error('Tidak bisa menyimpan. Coba lagi.');
+      // Nomor tanpa dobel: counter + surat + audit dalam satu transaksi.
+      // Counter dibaca segar di transaksi; dua pengurus bersamaan tidak
+      // mendapat nomor sama (transaksi yang kalah diulang Firestore).
+      const counterRef = doc(db, `mosques/${MOSQUE_ID}/meta/letter_counter`);
+      const settingsRef = doc(db, `mosques/${MOSQUE_ID}/meta/letter_settings`);
+      const letterRef = doc(db, `mosques/${MOSQUE_ID}/letters`, baseLetter.id);
+      const auditRef = doc(collection(db, `mosques/${MOSQUE_ID}/audit_logs`));
+      let created: Letter | null = null;
+      let freshSettings = settings;
+      await runTransaction(db, async (trx) => {
+        const [counterSnap, settingsSnap] = await Promise.all([trx.get(counterRef), trx.get(settingsRef)]);
+        const counter = counterSnap.exists()
+          ? normalizeLetterCounter(counterSnap.data(), MOSQUE_ID)
+          : defaultLetterCounter(MOSQUE_ID);
+        freshSettings = settingsSnap.exists()
+          ? normalizeLetterSettings(settingsSnap.data(), MOSQUE_ID)
+          : settings;
+        const signerName = signerNameOf(freshSettings, form.signerRole);
+        if (!signerName) throw new Error(`Nama ${form.signerRole.toLowerCase()} belum diisi. Isi di Pengaturan Surat di bawah.`);
+        const seq = nextLetterSeq(counter, year);
+        if (!seq) throw new Error('Tahun surat lebih lama dari nomor terakhir. Pakai tanggal tahun berjalan atau lebih baru.');
+        const number = formatLetterNumber(freshSettings.numberFormat, seq, form.date, kode);
+        created = { ...baseLetter, seq, number, signerName };
+        const { id: _id, ...payload } = created;
+        trx.set(letterRef, { ...payload, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+        trx.set(counterRef, {
+          mosqueId: MOSQUE_ID, year, lastSeq: seq,
+          updatedAt: serverTimestamp(), updatedBy: ctx.actorUid,
+        });
+        trx.set(auditRef, {
+          ...ctx.auditPayload('create', 'letters', baseLetter.id, `Surat ${number} — ${subject}`),
+          createdAt: serverTimestamp(),
+        });
+      });
+      const letter = created as unknown as Letter;
+      ctx.setData((p) => p ? {
+        ...p, letters: [letter, ...p.letters], letterSettings: freshSettings,
+        letterCounter: { mosqueId: MOSQUE_ID, year, lastSeq: letter.seq, updatedBy: ctx.actorUid },
+      } : p);
+      setPrintLetter(letter);
+      ctx.notify(`Surat ${letter.number} tersimpan.`);
+    } catch (err) { ctx.fail(err); } finally { setBusy(false); }
+  };
+
+  const printNow = () => {
+    document.body.classList.add('print-letter');
+    const cleanup = () => document.body.classList.remove('print-letter');
+    window.addEventListener('afterprint', cleanup, { once: true });
+    window.setTimeout(cleanup, 1500);
+    window.print();
+  };
+  const openLetter = (letter: Letter) => {
+    setPrintLetter(letter);
+    window.setTimeout(() => document.getElementById('surat-cetak')?.scrollIntoView({ behavior: 'smooth' }), 50);
+  };
+  const removeLetter = async (letter: Letter) => {
+    try {
+      if (await ctx.deleteItem('letters', letter.id, `surat ${letter.number}`)) {
+        ctx.setData((p) => p ? { ...p, letters: p.letters.filter((x) => x.id !== letter.id) } : p);
+        if (printLetter?.id === letter.id) setPrintLetter(null);
+      }
+    } catch (err) { ctx.fail(err); }
+  };
+
+  const saveTemplate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!templateForm || busy) return;
+    const name = templateForm.name.trim(); const subject = templateForm.subject.trim();
+    const body = templateForm.body.trim();
+    if (!name || !subject || !body) return ctx.fail(new Error('Nama, perihal, dan isi template wajib diisi.'));
+    if (name.length > 120 || subject.length > 300 || body.length > 20000) {
+      return ctx.fail(new Error('Nama/perihal/isi template terlalu panjang.'));
+    }
+    const existing = d.letterTemplates.find((t) => t.id === templateForm.id);
+    const item: LetterTemplate = {
+      ...templateForm, name, subject, body, mosqueId: MOSQUE_ID,
+      createdBy: existing?.createdBy || ctx.actorUid, updatedBy: ctx.actorUid,
+    };
+    setBusy(true);
+    try {
+      await ctx.saveItem('letter_templates', item, !existing, `Template “${name}”`);
+      ctx.setData((p) => p ? {
+        ...p,
+        letterTemplates: existing
+          ? p.letterTemplates.map((t) => t.id === item.id ? item : t)
+          : [...p.letterTemplates, item],
+      } : p);
+      setTemplateForm(null);
+    } catch (err) { ctx.fail(err); } finally { setBusy(false); }
+  };
+  const editChoice = (c: LetterTemplateChoice) => {
+    const existing = d.letterTemplates.find((t) => t.id === c.id);
+    setTemplateForm(existing || {
+      id: c.id, mosqueId: MOSQUE_ID, name: c.name, subject: c.subject, body: c.body,
+      builtinKey: c.builtinKey, createdBy: ctx.actorUid, updatedBy: ctx.actorUid,
+    });
+  };
+  const removeTemplate = async (c: LetterTemplateChoice) => {
+    const label = c.builtinKey
+      ? `editan template “${c.name}” (kembali ke isi bawaan)`
+      : `template “${c.name}”`;
+    try {
+      if (await ctx.deleteItem('letter_templates', c.id, label)) {
+        ctx.setData((p) => p ? { ...p, letterTemplates: p.letterTemplates.filter((t) => t.id !== c.id) } : p);
+        if (templateForm?.id === c.id) setTemplateForm(null);
+      }
+    } catch (err) { ctx.fail(err); }
+  };
+
+  const saveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    const chairName = settingsForm.chairName.trim();
+    const secretaryName = settingsForm.secretaryName.trim();
+    const numberFormat = settingsForm.numberFormat.trim() || DEFAULT_LETTER_NUMBER_FORMAT;
+    if (chairName.length > 160 || secretaryName.length > 160 || numberFormat.length > 80) {
+      return ctx.fail(new Error('Nama penandatangan/format nomor terlalu panjang.'));
+    }
+    if (!numberFormat.includes('{nomor}')) {
+      return ctx.fail(new Error('Format nomor harus mengandung {nomor} agar nomor tidak dobel.'));
+    }
+    const next: LetterSettings = {
+      mosqueId: MOSQUE_ID, chairName, secretaryName, numberFormat, updatedBy: ctx.actorUid,
+    };
+    setBusy(true);
+    try {
+      if (ctx.demo) {
+        ctx.setData((p) => p ? { ...p, letterSettings: next } : p);
+        ctx.pushAuditLocal('update', 'letter_settings', 'letter_settings', 'Pengaturan Surat');
+        ctx.notify('Pengaturan Surat tersimpan (demo).');
+        return;
+      }
+      if (!db) throw new Error('Tidak bisa menyimpan. Coba lagi.');
+      const batch = writeBatch(db);
+      batch.set(doc(db, `mosques/${MOSQUE_ID}/meta/letter_settings`), {
+        ...next, updatedAt: serverTimestamp(),
+      }, { merge: true });
+      batch.set(doc(collection(db, `mosques/${MOSQUE_ID}/audit_logs`)), {
+        ...ctx.auditPayload('update', 'letter_settings', 'letter_settings', 'Pengaturan Surat'),
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+      ctx.setData((p) => p ? { ...p, letterSettings: next } : p);
+      ctx.notify('Pengaturan Surat tersimpan.');
+    } catch (err) { ctx.fail(err); } finally { setBusy(false); }
+  };
+
+  const queryText = search.trim().toLowerCase();
+  const archive = [...d.letters]
+    .sort((a, b) => b.date.localeCompare(a.date) || b.seq - a.seq)
+    .filter((l) => !queryText || [l.number, l.title, l.subject, l.recipient, letterKindLabel(l.kind)]
+      .some((v) => v.toLowerCase().includes(queryText)));
+  const previewSeq = nextLetterSeq(d.letterCounter, new Date().getFullYear()) || 1;
+
+  return (
+    <div className="page">
+      <section className="card no-print">
+        <h3>Buat Surat</h3>
+        <form className="form-grid" onSubmit={createLetter}>
+          <label>Template<select value={templateId} onChange={(e) => pickTemplate(e.target.value)}>
+            {choices.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}{c.builtinKey ? (c.edited ? ' (bawaan, sudah diedit)' : ' (bawaan)') : ''}
+              </option>
+            ))}
+          </select></label>
+          <label>Judul<input required value={form.title} onChange={(e) => patchForm({ title: e.target.value })} /></label>
+          <label>Perihal<input required value={form.subject} onChange={(e) => patchForm({ subject: e.target.value })} /></label>
+          <label>Penerima / Nama<input required value={form.recipient} onChange={(e) => patchForm({ recipient: e.target.value })} placeholder="Pengganti {nama}" /></label>
+          <label>Keperluan<input value={form.keperluan} onChange={(e) => patchForm({ keperluan: e.target.value })} placeholder="Boleh kosong" /></label>
+          <label>Tempat<input value={form.tempat} onChange={(e) => patchForm({ tempat: e.target.value })} placeholder="Boleh kosong" /></label>
+          <label>Tanggal<input type="date" required value={form.date} onChange={(e) => patchForm({ date: e.target.value })} /></label>
+          <label>Penandatangan<select value={form.signerRole} onChange={(e) => patchForm({ signerRole: e.target.value })}>
+            <option value="Ketua">Ketua{settings.chairName ? ` — ${settings.chairName}` : ''}</option>
+            <option value="Sekretaris">Sekretaris{settings.secretaryName ? ` — ${settings.secretaryName}` : ''}</option>
+          </select></label>
+          <label className="wide">Isi Surat<textarea rows={10} value={form.body}
+            onChange={(e) => { setBodyDirty(true); setForm((c) => ({ ...c, body: e.target.value })); }} /></label>
+          <p className="muted small wide">
+            Nomor otomatis berikutnya sekitar {formatLetterNumber(settings.numberFormat, previewSeq, todayIso(), letterKindCode(choice.kind))}.
+            {' '}{'{nama} {tanggal} {keperluan} {tempat}'} di isi template diganti dari kolom di atas
+            {bodyDirty ? '; isi sudah diubah manual, pakai tombol Isi Ulang untuk mengganti lagi.' : '.'}
+          </p>
+          <div className="form-actions">
+            <button className="btn primary" disabled={busy}><Save size={16} /> Buat &amp; Simpan Surat</button>
+            {choice.kind !== 'bebas' && (
+              <button type="button" className="btn ghost" onClick={() => {
+                setBodyDirty(false);
+                setForm((c) => ({ ...c, body: renderBody(choice.body, c) }));
+              }}><RefreshCw size={15} /> Isi Ulang dari Template</button>
+            )}
+          </div>
+        </form>
+      </section>
+
+      {printLetter && (
+        <section className="card letter-print-wrap" id="surat-cetak">
+          <div className="row-between no-print">
+            <h3>Surat {printLetter.number}</h3>
+            <div className="row-actions">
+              <button type="button" className="btn primary small" onClick={printNow}><Printer size={15} /> Cetak / PDF</button>
+              <button type="button" className="btn ghost small" onClick={() => setPrintLetter(null)}>Tutup</button>
+            </div>
+          </div>
+          <p className="muted small no-print">PDF lewat dialog cetak browser: pilih “Simpan sebagai PDF”.</p>
+          <LetterSheet ctx={ctx} letter={printLetter} />
+        </section>
+      )}
+
+      <section className="card no-print">
+        <h3>Arsip Surat</h3>
+        <label className="block-label">Cari Surat
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nomor, judul, perihal, penerima…" />
+        </label>
+        <div className="list">
+          {archive.map((letter) => (
+            <div className="list-item" key={letter.id}>
+              <div>
+                <strong>{letter.number}</strong>
+                <span className="pill">{letterKindLabel(letter.kind)}</span>
+                <p className="muted">{letter.title} — {letter.subject}<br />
+                  {fmtDate(letter.date)} · Kepada {letter.recipient || '-'}</p>
+              </div>
+              <div className="row-actions">
+                <button type="button" className="btn ghost small" onClick={() => openLetter(letter)}><Eye size={15} /> Buka</button>
+                <button type="button" className="btn ghost small" onClick={() => { setPrintLetter(letter); window.setTimeout(printNow, 80); }}><Printer size={15} /> Cetak</button>
+                <button type="button" className="btn ghost small danger-text" onClick={() => void removeLetter(letter)}><Trash2 size={15} /> Hapus</button>
+              </div>
+            </div>
+          ))}
+          {archive.length === 0 && <p className="muted">{d.letters.length ? 'Surat tidak ditemukan.' : 'Belum ada surat.'}</p>}
+        </div>
+      </section>
+
+      <section className="card no-print">
+        <div className="row-between">
+          <h3>Template Surat</h3>
+          <button type="button" className="btn ghost small" onClick={() => setTemplateForm({
+            id: uid(), mosqueId: MOSQUE_ID, name: '', subject: '', body: '',
+            builtinKey: '', createdBy: ctx.actorUid, updatedBy: ctx.actorUid,
+          })}><Plus size={15} /> Template Baru</button>
+        </div>
+        <div className="list">
+          {choices.filter((c) => c.kind !== 'bebas').map((c) => (
+            <div className="list-item" key={c.id}>
+              <div>
+                <strong>{c.name}</strong>
+                <span className="pill">{c.builtinKey ? (c.edited ? 'Bawaan · diedit' : 'Bawaan') : 'Sendiri'}</span>
+                <p className="muted">Perihal: {c.subject}</p>
+              </div>
+              <div className="row-actions">
+                <button type="button" className="btn ghost small" onClick={() => pickTemplate(c.id)}>Pakai</button>
+                <button type="button" className="btn ghost small" onClick={() => editChoice(c)}><Pencil size={15} /> Ubah</button>
+                {(!c.builtinKey || c.edited) && (
+                  <button type="button" className="btn ghost small danger-text" onClick={() => void removeTemplate(c)}>
+                    <Trash2 size={15} /> {c.builtinKey ? 'Kembalikan Bawaan' : 'Hapus'}
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+        {templateForm && (
+          <form className="form-grid template-form" onSubmit={saveTemplate}>
+            <h4 className="wide">{templateForm.builtinKey ? `Ubah Template Bawaan “${templateForm.name}”` : 'Template Sendiri'}</h4>
+            <label>Nama Template<input required value={templateForm.name}
+              onChange={(e) => setTemplateForm({ ...templateForm, name: e.target.value })} /></label>
+            <label>Perihal<input required value={templateForm.subject}
+              onChange={(e) => setTemplateForm({ ...templateForm, subject: e.target.value })} /></label>
+            <label className="wide">Isi Template<textarea rows={9} required value={templateForm.body}
+              onChange={(e) => setTemplateForm({ ...templateForm, body: e.target.value })} /></label>
+            <p className="muted small wide">Pakai {'{nama} {tanggal} {keperluan} {tempat}'} di isi; diganti otomatis saat buat surat.</p>
+            <div className="form-actions">
+              <button className="btn primary" disabled={busy}><Save size={16} /> Simpan Template</button>
+              <button type="button" className="btn ghost" onClick={() => setTemplateForm(null)}>Batal</button>
+            </div>
+          </form>
+        )}
+      </section>
+
+      <section className="card no-print">
+        <h3>Pengaturan Surat</h3>
+        <form className="form-grid" onSubmit={saveSettings}>
+          <label>Nama Ketua<input value={settingsForm.chairName}
+            onChange={(e) => setSettingsForm({ ...settingsForm, chairName: e.target.value })} /></label>
+          <label>Nama Sekretaris<input value={settingsForm.secretaryName}
+            onChange={(e) => setSettingsForm({ ...settingsForm, secretaryName: e.target.value })} /></label>
+          <label className="wide">Format Nomor<input value={settingsForm.numberFormat}
+            onChange={(e) => setSettingsForm({ ...settingsForm, numberFormat: e.target.value })}
+            placeholder={DEFAULT_LETTER_NUMBER_FORMAT} /></label>
+          <p className="muted small wide">
+            {'{nomor}'} urut 3 digit, {'{bulan}'} Romawi, {'{tahun}'} tahun, {'{kode}'} kode jenis surat.
+            Contoh: {formatLetterNumber(settingsForm.numberFormat, previewSeq, todayIso(), 'SK')}
+          </p>
+          <div className="form-actions"><button className="btn primary" disabled={busy}><Save size={16} /> Simpan Pengaturan</button></div>
+        </form>
+      </section>
+    </div>
+  );
+}
+
+/* ---------- Inventaris: barang, pinjam, kembali, riwayat ---------- */
+
+function InventarisPage({ ctx }: { ctx: Ctx }) {
+  const d = ctx.data!;
+  const empty: InventoryItem = {
+    id: '', mosqueId: MOSQUE_ID, name: '', qty: 1, condition: 'baik',
+    location: '', photoUrl: '', note: '', borrowedQty: 0, loans: [],
+    createdBy: ctx.actorUid, updatedBy: ctx.actorUid,
+  };
+  const [form, setForm] = useState<InventoryItem>(empty);
+  const [search, setSearch] = useState('');
+  const [conditionFilter, setConditionFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [loanFor, setLoanFor] = useState('');
+  const [loanForm, setLoanForm] = useState({ borrower: '', qty: 1, date: todayIso() });
+  const [busy, setBusy] = useState(false);
+  const editing = Boolean(form.id);
+
+  const replaceLocal = (item: InventoryItem) =>
+    ctx.setData((p) => p ? { ...p, inventory: p.inventory.map((x) => x.id === item.id ? item : x) } : p);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    const name = form.name.trim();
+    if (!name) return ctx.fail(new Error('Nama barang wajib diisi.'));
+    if (!Number.isInteger(form.qty) || form.qty < 0 || form.qty > 100000) {
+      return ctx.fail(new Error('Jumlah barang tidak benar.'));
+    }
+    if (form.qty < form.borrowedQty) {
+      return ctx.fail(new Error(`Jumlah tidak boleh kurang dari yang sedang dipinjam (${form.borrowedQty}).`));
+    }
+    if (name.length > 160 || form.location.length > 160 || form.note.length > 1000) {
+      return ctx.fail(new Error('Nama/tempat/catatan barang terlalu panjang.'));
+    }
+    // Foto inventaris hanya data URI upload HP (rules menolak link https).
+    if (form.photoUrl && (!isUploadedImage(form.photoUrl) || !validImageSource(form.photoUrl, INVENTORY_PHOTO_LIMIT))) {
+      return ctx.fail(new Error('Foto barang tidak terbaca. Upload ulang dari HP.'));
+    }
+    const item: InventoryItem = {
+      ...form, id: form.id || uid(), name,
+      location: form.location.trim(), note: form.note.trim(),
+      mosqueId: MOSQUE_ID, createdBy: form.createdBy || ctx.actorUid, updatedBy: ctx.actorUid,
+    };
+    setBusy(true);
+    try {
+      await ctx.saveItem('inventory', item, !editing, `Barang “${name}”`);
+      ctx.setData((p) => p ? {
+        ...p,
+        inventory: editing ? p.inventory.map((x) => x.id === item.id ? item : x) : [...p.inventory, item],
+      } : p);
+      setForm(empty);
+    } catch (err) { ctx.fail(err); } finally { setBusy(false); }
+  };
+
+  const remove = async (item: InventoryItem) => {
+    if (item.borrowedQty > 0) {
+      return ctx.fail(new Error(`“${item.name}” masih dipinjam ${item.borrowedQty}. Kembalikan dulu sebelum dihapus.`));
+    }
+    try {
+      if (await ctx.deleteItem('inventory', item.id, `barang “${item.name}”`)) {
+        ctx.setData((p) => p ? { ...p, inventory: p.inventory.filter((x) => x.id !== item.id) } : p);
+        if (form.id === item.id) setForm(empty);
+      }
+    } catch (err) { ctx.fail(err); }
+  };
+
+  // Pinjam/kembali transaksional: baca barang segar, validasi tersedia,
+  // tulis riwayat + borrowedQty + audit sekaligus.
+  const changeLoan = async (
+    item: InventoryItem, action: 'borrow' | 'return',
+    apply: (fresh: InventoryItem) => InventoryItem, detail: string,
+  ) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (ctx.demo) {
+        const next = { ...apply(item), updatedBy: ctx.actorUid };
+        replaceLocal(next);
+        ctx.pushAuditLocal(action, 'inventory', item.id, detail);
+        ctx.notify(action === 'borrow' ? 'Pinjaman tercatat (demo).' : 'Barang kembali (demo).');
+        return;
+      }
+      if (!db) throw new Error('Tidak bisa menyimpan. Coba lagi.');
+      const ref = doc(db, `mosques/${MOSQUE_ID}/inventory`, item.id);
+      const auditRef = doc(collection(db, `mosques/${MOSQUE_ID}/audit_logs`));
+      let next: InventoryItem | null = null;
+      await runTransaction(db, async (trx) => {
+        const snap = await trx.get(ref);
+        if (!snap.exists()) throw new Error('Barang sudah tidak ada. Muat ulang.');
+        const fresh = normalizeInventoryItem({ id: snap.id, ...(snap.data() as object) });
+        next = { ...apply(fresh), updatedBy: ctx.actorUid };
+        trx.update(ref, {
+          loans: next.loans, borrowedQty: next.borrowedQty, mosqueId: MOSQUE_ID,
+          updatedAt: serverTimestamp(), updatedBy: ctx.actorUid,
+        });
+        trx.set(auditRef, { ...ctx.auditPayload(action, 'inventory', item.id, detail), createdAt: serverTimestamp() });
+      });
+      if (next) replaceLocal(next);
+      ctx.notify(action === 'borrow' ? 'Pinjaman tercatat.' : 'Barang kembali.');
+    } catch (err) { ctx.fail(err); } finally { setBusy(false); }
+  };
+
+  const borrow = async (item: InventoryItem) => {
+    const borrower = loanForm.borrower.trim();
+    const error = validateLoan(item, borrower, loanForm.qty);
+    if (error) return ctx.fail(new Error(error));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(loanForm.date)) return ctx.fail(new Error('Tanggal pinjam tidak benar.'));
+    await changeLoan(item, 'borrow', (fresh) => {
+      const freshError = validateLoan(fresh, borrower, loanForm.qty);
+      if (freshError) throw new Error(freshError);
+      return applyLoan(fresh, {
+        id: uid(), borrower, qty: loanForm.qty, date: loanForm.date, returnedDate: '',
+      });
+    }, `Pinjam ${loanForm.qty} ${item.name} oleh ${borrower}`);
+    setLoanFor('');
+    setLoanForm({ borrower: '', qty: 1, date: todayIso() });
+  };
+
+  const queryText = search.trim().toLowerCase();
+  const items = [...d.inventory]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .filter((item) => (!queryText || [item.name, item.location, item.note]
+      .some((v) => v.toLowerCase().includes(queryText)))
+      && (conditionFilter === 'all' || item.condition === conditionFilter)
+      && (statusFilter === 'all' || inventoryStatus(item) === statusFilter));
+
+  return (
+    <div className="page">
+      <section className="card">
+        <h3>{editing ? 'Ubah Barang' : 'Barang Baru'}</h3>
+        <form className="form-grid" onSubmit={submit}>
+          <label>Nama Barang<input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+          <label>Jumlah<input type="number" min={0} required value={form.qty}
+            onChange={(e) => setForm({ ...form, qty: Number(e.target.value) })} /></label>
+          <label>Kondisi<select value={form.condition}
+            onChange={(e) => setForm({ ...form, condition: e.target.value as InventoryItem['condition'] })}>
+            {INVENTORY_CONDITIONS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+          </select></label>
+          <label>Tempat Simpan<input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="Mis. Gudang" /></label>
+          <label className="wide">Catatan<input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="Boleh kosong" /></label>
+          <div className="wide image-field">
+            <div className="row-between"><strong>Foto Barang</strong>{form.photoUrl && <span className="pill on">Terpasang</span>}</div>
+            {form.photoUrl
+              ? <div className="image-preview square"><img src={form.photoUrl} alt="Foto barang" /></div>
+              : <p className="muted small">Belum ada foto. Upload dari HP, otomatis dikecilkan.</p>}
+            <div className="row-actions">
+              <ImageUploadButton
+                label={form.photoUrl ? 'Ganti Foto' : 'Upload dari HP'}
+                options={{ maxWidth: 1200, maxHeight: 1200, maxLength: INVENTORY_PHOTO_LIMIT }}
+                onChange={(v) => setForm((c) => ({ ...c, photoUrl: v }))}
+                onError={ctx.fail}
+              />
+              {form.photoUrl && (
+                <button type="button" className="btn ghost small danger-text"
+                  onClick={() => setForm({ ...form, photoUrl: '' })}><Trash2 size={15} /> Hapus Foto</button>
+              )}
+            </div>
+          </div>
+          <div className="form-actions">
+            <button className="btn primary" disabled={busy}><Save size={16} /> {editing ? 'Simpan' : 'Tambah Barang'}</button>
+            {editing && <button type="button" className="btn ghost" onClick={() => setForm(empty)}>Batal</button>}
+          </div>
+        </form>
+      </section>
+
+      <section className="card">
+        <h3>Daftar Barang</h3>
+        <div className="form-grid compact">
+          <label>Cari<input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nama / tempat…" /></label>
+          <label>Kondisi<select value={conditionFilter} onChange={(e) => setConditionFilter(e.target.value)}>
+            <option value="all">Semua Kondisi</option>
+            {INVENTORY_CONDITIONS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+          </select></label>
+          <label>Status<select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <option value="all">Semua Status</option>
+            <option value="tersedia">Tersedia</option>
+            <option value="dipinjam">Dipinjam</option>
+          </select></label>
+        </div>
+        <div className="list inventory-list">
+          {items.map((item) => {
+            const available = inventoryAvailable(item);
+            const status = inventoryStatus(item);
+            return (
+              <div className="list-item inventory-item" key={item.id}>
+                {item.photoUrl
+                  ? <img className="inventory-thumb" src={item.photoUrl} alt="" />
+                  : <span className="inventory-thumb placeholder"><Package size={24} /></span>}
+                <div className="inventory-info">
+                  <strong>{item.name}</strong>
+                  <span className={`pill ${status === 'tersedia' ? 'on' : ''}`}>
+                    {status === 'tersedia' ? 'Tersedia' : `Dipinjam ${item.borrowedQty}`}
+                  </span>
+                  <span className="pill">{inventoryConditionLabel(item.condition)}</span>
+                  <p className="muted">
+                    Tersedia {available} dari {item.qty}
+                    {item.location ? ` · ${item.location}` : ''}
+                    {item.note ? ` · ${item.note}` : ''}
+                  </p>
+                  {item.loans.length > 0 && (
+                    <div className="loan-history">
+                      {[...item.loans].sort((a, b) => b.date.localeCompare(a.date)).map((loan) => (
+                        <div className="loan-row" key={loan.id}>
+                          <span>{loan.borrower} · {loan.qty} · {fmtDate(loan.date)}
+                            {loan.returnedDate ? ` · kembali ${fmtDate(loan.returnedDate)}` : ' · belum kembali'}</span>
+                          {!loan.returnedDate && (
+                            <button type="button" className="btn ghost small" disabled={busy}
+                              onClick={() => void changeLoan(item, 'return',
+                                (fresh) => applyReturn(fresh, loan.id, todayIso()),
+                                `Kembali ${loan.qty} ${item.name} dari ${loan.borrower}`)}>
+                              <Undo2 size={14} /> Kembali
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {loanFor === item.id && (
+                    <div className="loan-form">
+                      <label>Peminjam<input value={loanForm.borrower}
+                        onChange={(e) => setLoanForm({ ...loanForm, borrower: e.target.value })} /></label>
+                      <label>Jumlah<input type="number" min={1} max={available} value={loanForm.qty}
+                        onChange={(e) => setLoanForm({ ...loanForm, qty: Number(e.target.value) })} /></label>
+                      <label>Tanggal<input type="date" value={loanForm.date}
+                        onChange={(e) => setLoanForm({ ...loanForm, date: e.target.value })} /></label>
+                      <div className="row-actions">
+                        <button type="button" className="btn primary small" disabled={busy}
+                          onClick={() => void borrow(item)}>Catat Pinjam</button>
+                        <button type="button" className="btn ghost small" onClick={() => setLoanFor('')}>Batal</button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+                <div className="row-actions">
+                  <button type="button" className="btn ghost small" onClick={() => setForm(item)}><Pencil size={15} /> Ubah</button>
+                  <button type="button" className="btn ghost small" disabled={available < 1}
+                    onClick={() => { setLoanFor(item.id); setLoanForm({ borrower: '', qty: 1, date: todayIso() }); }}>
+                    Pinjam
+                  </button>
+                  <button type="button" className="btn ghost small danger-text" onClick={() => void remove(item)}><Trash2 size={15} /> Hapus</button>
+                </div>
+              </div>
+            );
+          })}
+          {items.length === 0 && <p className="muted">{d.inventory.length ? 'Barang tidak ditemukan.' : 'Belum ada barang.'}</p>}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/* ---------- Galeri: upload HP, draft remaja, tampil/TV ---------- */
+
+/** Upload satu foto, hasil dua ukuran: thumbnail kecil + foto besar.
+ *  Re-encode canvas membuang EXIF (termasuk lokasi) dari foto HP. */
+function GalleryUploadButton({ label, onChange, onError }: {
+  label: string;
+  onChange: (thumbUrl: string, photoUrl: string) => void;
+  onError: (error: unknown) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  return (
+    <>
+      <button type="button" className="btn primary small" disabled={busy} onClick={() => inputRef.current?.click()}>
+        <Upload size={15} /> {busy ? 'Memproses…' : label}
+      </button>
+      <input ref={inputRef} type="file" accept="image/*" hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (!file) return;
+          setBusy(true);
+          void (async () => {
+            const thumbUrl = await imageFileToDataUrl(file,
+              { maxWidth: 480, maxHeight: 480, maxLength: GALLERY_THUMB_LIMIT });
+            const photoUrl = await imageFileToDataUrl(file,
+              { maxWidth: 1600, maxHeight: 1600, maxLength: GALLERY_PHOTO_LIMIT });
+            onChange(thumbUrl, photoUrl);
+          })().catch(onError).finally(() => setBusy(false));
+        }} />
+    </>
+  );
+}
+
+function GaleriPage({ ctx }: { ctx: Ctx }) {
+  const d = ctx.data!;
+  const canManage = ctx.role === 'admin' || ctx.role === 'humas';
+  const empty: GalleryItem = {
+    id: '', mosqueId: MOSQUE_ID, title: '', date: todayIso(),
+    thumbUrl: '', photoUrl: '', isActive: canManage, showOnTv: false,
+    status: canManage ? 'approved' : 'draft',
+    createdBy: ctx.actorUid, updatedBy: ctx.actorUid,
+  };
+  const [form, setForm] = useState<GalleryItem>(empty);
+  const [busy, setBusy] = useState(false);
+  // Ganti jabatan (demo) tidak membawa status/toggle jabatan sebelumnya.
+  useEffect(() => { setForm(empty); }, [ctx.role]); // eslint-disable-line react-hooks/exhaustive-deps
+  const editing = Boolean(form.id);
+  const visibleCount = galleryVisibleCount(d.gallery);
+  const overLimit = galleryOverLimit(d.gallery);
+  const drafts = [...d.gallery].filter((g) => g.status === 'draft')
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const shown = visibleGalleryFor(ctx.role, d.gallery, ctx.actorUid)
+    .filter((g) => canManage ? g.status === 'approved' : true)
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  const replaceLocal = (item: GalleryItem) =>
+    ctx.setData((p) => p ? { ...p, gallery: p.gallery.map((x) => x.id === item.id ? item : x) } : p);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    const title = form.title.trim();
+    if (!title) return ctx.fail(new Error('Judul foto wajib diisi.'));
+    if (title.length > 180) return ctx.fail(new Error('Judul foto terlalu panjang.'));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) return ctx.fail(new Error('Tanggal foto tidak benar.'));
+    if (!form.photoUrl || !form.thumbUrl) return ctx.fail(new Error('Upload foto dulu dari HP.'));
+    // Foto galeri hanya data URI upload HP (rules menolak link https).
+    if (!isUploadedImage(form.photoUrl) || !validImageSource(form.photoUrl, GALLERY_PHOTO_LIMIT)
+      || !isUploadedImage(form.thumbUrl) || !validImageSource(form.thumbUrl, GALLERY_THUMB_LIMIT)) {
+      return ctx.fail(new Error('Foto tidak terbaca. Upload ulang dari HP.'));
+    }
+    const item: GalleryItem = {
+      ...form, id: form.id || uid(), title, mosqueId: MOSQUE_ID,
+      createdBy: form.createdBy || ctx.actorUid, updatedBy: ctx.actorUid,
+      // Remaja selalu draft; draft siapa pun tidak tampil/tidak di TV
+      // sampai disetujui (rules memaksa showOnTv draft false).
+      ...(canManage ? {} : { status: 'draft' as const }),
+      ...(canManage && form.status !== 'draft' ? {} : { isActive: false, showOnTv: false }),
+    };
+    setBusy(true);
+    try {
+      await ctx.saveItem('gallery', item, !editing, `Foto “${title}”`);
+      ctx.setData((p) => p ? {
+        ...p,
+        gallery: editing ? p.gallery.map((x) => x.id === item.id ? item : x) : [...p.gallery, item],
+      } : p);
+      setForm(empty);
+      if (!canManage && !editing) ctx.notify('Foto tersimpan sebagai draft. Humas yang menayangkan.');
+    } catch (err) { ctx.fail(err); } finally { setBusy(false); }
+  };
+
+  // Setujui/tampil/TV: update parsial + audit dengan aksi jelas.
+  const changeGallery = async (item: GalleryItem, action: string, label: string) => {
+    if (busy) return;
+    const next = { ...item, updatedBy: ctx.actorUid };
+    setBusy(true);
+    try {
+      if (ctx.demo) {
+        replaceLocal(next);
+        ctx.pushAuditLocal(action, 'gallery', item.id, label);
+        ctx.notify(`${label} (demo).`);
+        return;
+      }
+      if (!db) throw new Error('Tidak bisa menyimpan. Coba lagi.');
+      const old = d.gallery.find((x) => x.id === item.id);
+      const changes = old
+        ? diffPaths(old, next, { exclude: ['id', 'mosqueId', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'] })
+        : {};
+      delete changes.id; delete changes.createdAt; delete changes.createdBy;
+      delete changes.updatedAt; delete changes.updatedBy;
+      if (Object.keys(changes).length === 0) { ctx.notify('Tidak ada perubahan.'); return; }
+      const batch = writeBatch(db);
+      batch.update(doc(db, `mosques/${MOSQUE_ID}/gallery`, item.id), {
+        ...changes, mosqueId: MOSQUE_ID, updatedAt: serverTimestamp(), updatedBy: ctx.actorUid,
+      });
+      batch.set(doc(collection(db, `mosques/${MOSQUE_ID}/audit_logs`)), {
+        ...ctx.auditPayload(action, 'gallery', item.id, label), createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+      replaceLocal(next);
+      ctx.notify(`${label}.`);
+    } catch (err) { ctx.fail(err); } finally { setBusy(false); }
+  };
+
+  const rejectDraft = async (item: GalleryItem) => {
+    if (busy || !window.confirm(`Tolak dan hapus draft foto “${item.title}”?`)) return;
+    setBusy(true);
+    try {
+      if (ctx.demo) {
+        ctx.setData((p) => p ? { ...p, gallery: p.gallery.filter((x) => x.id !== item.id) } : p);
+        ctx.pushAuditLocal('reject', 'gallery', item.id, `Tolak foto “${item.title}”`);
+        ctx.notify('Draft foto ditolak (demo).');
+        return;
+      }
+      if (!db) throw new Error('Tidak bisa menyimpan. Coba lagi.');
+      const batch = writeBatch(db);
+      batch.delete(doc(db, `mosques/${MOSQUE_ID}/gallery`, item.id));
+      batch.set(doc(collection(db, `mosques/${MOSQUE_ID}/audit_logs`)), {
+        ...ctx.auditPayload('reject', 'gallery', item.id, `Tolak foto “${item.title}”`),
+        createdAt: serverTimestamp(),
+      });
+      await batch.commit();
+      ctx.setData((p) => p ? { ...p, gallery: p.gallery.filter((x) => x.id !== item.id) } : p);
+      ctx.notify('Draft foto ditolak.');
+    } catch (err) { ctx.fail(err); } finally { setBusy(false); }
+  };
+
+  const remove = async (item: GalleryItem) => {
+    try {
+      if (await ctx.deleteItem('gallery', item.id, `foto “${item.title}”`)) {
+        ctx.setData((p) => p ? { ...p, gallery: p.gallery.filter((x) => x.id !== item.id) } : p);
+        if (form.id === item.id) setForm(empty);
+      }
+    } catch (err) { ctx.fail(err); }
+  };
+
+  const galleryCard = (item: GalleryItem, draftSection = false) => (
+    <article className="card poster-card" key={item.id}>
+      {(item.thumbUrl || item.photoUrl)
+        ? <img src={item.thumbUrl || item.photoUrl} alt="" />
+        : <div className="poster-placeholder"><Images size={34} /><span>{item.title}</span></div>}
+      <div className="row-between">
+        <strong>{item.title}</strong>
+        <span className={`pill ${item.status === 'approved' && item.isActive ? 'on' : ''}`}>
+          {item.status === 'draft' ? 'Draft' : item.isActive ? 'Tampil' : 'Sembunyi'}
+        </span>
+      </div>
+      <p className="muted">{fmtDate(item.date)}{item.showOnTv ? ' · di TV' : ''}</p>
+      <div className="row-actions">
+        {draftSection && canManage ? (
+          <>
+            <button type="button" className="btn primary small" disabled={busy}
+              onClick={() => void changeGallery(
+                { ...item, status: 'approved', isActive: true }, 'approve', `Setujui foto “${item.title}”`,
+              )}><Check size={15} /> Setujui</button>
+            <button type="button" className="btn ghost small danger-text" disabled={busy}
+              onClick={() => void rejectDraft(item)}><Ban size={15} /> Tolak</button>
+          </>
+        ) : canManage && (
+          <>
+            <button type="button" className="btn ghost small" disabled={busy}
+              onClick={() => void changeGallery(
+                { ...item, isActive: !item.isActive }, 'update',
+                `${item.isActive ? 'Sembunyikan' : 'Tampilkan'} foto “${item.title}”`,
+              )}>{item.isActive ? 'Sembunyikan' : 'Tampilkan'}</button>
+            <button type="button" className="btn ghost small" disabled={busy}
+              onClick={() => void changeGallery(
+                { ...item, showOnTv: !item.showOnTv }, 'update',
+                `${item.showOnTv ? 'Hapus dari TV' : 'Tampilkan di TV'} foto “${item.title}”`,
+              )}><Tv size={15} /> {item.showOnTv ? 'Hapus dari TV' : 'Tampil di TV'}</button>
+          </>
+        )}
+        <button type="button" className="btn ghost small" onClick={() => setForm(item)}>
+          <Pencil size={15} /> Ubah
+        </button>
+        {canManage && (
+          <button type="button" className="btn ghost small danger-text" onClick={() => void remove(item)}>
+            <Trash2 size={15} /> Hapus
+          </button>
+        )}
+      </div>
+    </article>
+  );
+
+  return (
+    <div className="page">
+      {!canManage && (
+        <div className="notice"><Info size={16} /> Foto baru tersimpan sebagai draft. Humas yang menayangkan. Di sini hanya draft milik Anda.</div>
+      )}
+      {canManage && overLimit && (
+        <div className="warn-banner"><AlertTriangle size={17} />
+          <span>Foto yang tampil sudah {visibleCount}, lebih dari {GALLERY_VISIBLE_LIMIT}. Sembunyikan sebagian agar portal/TV tetap ringan. Tidak ada foto yang dihapus otomatis.</span>
+        </div>
+      )}
+      <section className="card">
+        <h3>{editing ? 'Ubah Foto' : 'Foto Baru'}</h3>
+        <form className="form-grid" onSubmit={submit}>
+          <label>Judul<input required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
+          <label>Tanggal<input type="date" required value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></label>
+          <div className="wide image-field">
+            <div className="row-between"><strong>Foto</strong>{form.photoUrl && <span className="pill on">Terpasang</span>}</div>
+            {(form.thumbUrl || form.photoUrl)
+              ? <div className="image-preview wide"><img src={form.thumbUrl || form.photoUrl} alt="Foto galeri" /></div>
+              : <p className="muted small">Belum ada foto. Upload dari HP, otomatis dikecilkan.</p>}
+            <div className="row-actions">
+              <GalleryUploadButton
+                label={form.photoUrl ? 'Ganti Foto' : 'Upload dari HP'}
+                onChange={(thumbUrl, photoUrl) => setForm((c) => ({ ...c, thumbUrl, photoUrl }))}
+                onError={ctx.fail}
+              />
+            </div>
+          </div>
+          {canManage && (
+            <>
+              <label className="check"><input type="checkbox" checked={form.isActive}
+                onChange={(e) => setForm({ ...form, isActive: e.target.checked })} /> Tampil</label>
+              <label className="check"><input type="checkbox" checked={form.showOnTv}
+                onChange={(e) => setForm({ ...form, showOnTv: e.target.checked })} /> Tampil di TV</label>
+            </>
+          )}
+          <div className="form-actions">
+            <button className="btn primary" disabled={busy}>
+              <Save size={16} /> {editing ? 'Simpan' : canManage ? 'Tambah Foto' : 'Kirim Draft'}
+            </button>
+            {editing && <button type="button" className="btn ghost" onClick={() => setForm(empty)}>Batal</button>}
+          </div>
+        </form>
+        {canManage && <p className="muted small">Foto tampil sekarang {visibleCount} dari batas peringatan {GALLERY_VISIBLE_LIMIT}.</p>}
+      </section>
+
+      {canManage && drafts.length > 0 && (
+        <section>
+          <h3 className="section-title">Draft Menunggu ({drafts.length})</h3>
+          <div className="grid cards-2">{drafts.map((item) => galleryCard(item, true))}</div>
+        </section>
+      )}
+
+      <section>
+        <h3 className="section-title">{canManage ? 'Galeri' : 'Draft Saya'}</h3>
+        <div className="grid cards-2">
+          {shown.map((item) => galleryCard(item))}
+          {shown.length === 0 && (
+            <article className="card"><p className="muted">
+              {canManage ? 'Belum ada foto.' : 'Belum ada draft. Upload foto pertama Anda.'}
+            </p></article>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+
 function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -2385,10 +3437,13 @@ function download(blob: Blob, filename: string) {
 const ACTION_LABELS: Record<string, string> = {
   create: 'Tambah', update: 'Ubah', delete: 'Hapus', void: 'Batalkan',
   approve_infaq: 'Setujui Infaq', reject_infaq: 'Tolak Infaq', demo: 'Demo',
+  borrow: 'Pinjam', return: 'Kembali', approve: 'Setujui', reject: 'Tolak',
 };
 const ENTITY_LABELS: Record<string, string> = {
   config: 'Data Masjid', banners: 'Poster', events: 'Agenda', friday_officers: 'Petugas Jumat',
   transactions: 'Transaksi', pending_infaq: 'Infaq', memberships: 'Pengurus', system: 'Sistem',
+  letters: 'Surat', letter_templates: 'Template Surat', letter_settings: 'Pengaturan Surat',
+  inventory: 'Inventaris', gallery: 'Galeri',
 };
 
 function AkunPage({ ctx }: { ctx: Ctx }) {
@@ -2714,6 +3769,9 @@ function CadanganPage({ ctx }: { ctx: Ctx }) {
       config: d.config, summary: d.summary, banners: d.banners, events: d.events,
       officers: d.officers, transactions: d.transactions, pending: d.pending,
       memberships: d.memberships, auditLogs: d.auditLogs,
+      letterSettings: d.letterSettings, letterCounter: d.letterCounter,
+      letterTemplates: d.letterTemplates, letters: d.letters,
+      inventory: d.inventory, gallery: d.gallery,
     };
     download(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), `cadangan-masjid-${todayIso()}.json`);
     ctx.notify('Cadangan diunduh.');
