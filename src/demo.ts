@@ -171,5 +171,13 @@ export function demoData(): AdminData {
         isActive: false, showOnTv: false, status: 'draft', createdBy: 'demo-humas',
       },
     ],
+    libraryItems: [
+      {
+        id: 'demo-lib-1', mosqueId: 'masjid-pilot', title: 'Contoh tautan bacaan (demo)',
+        category: 'Hadis', url: 'https://example.com', note: 'Contoh dari humas',
+        isActive: true, createdBy: 'demo',
+      },
+    ],
+    pushSubscriptions: [],
   };
 }

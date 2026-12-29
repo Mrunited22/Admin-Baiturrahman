@@ -144,4 +144,14 @@ export interface AdminData {
   letters: Letter[];
   inventory: InventoryItem[];
   gallery: GalleryItem[];
+  libraryItems: LibraryItem[];
+  pushSubscriptions: PushSubscriptionItem[];
+}
+
+export interface LibraryItem {
+  id: string; mosqueId: string; title: string; category: string;
+  url: string; note: string; isActive: boolean; createdBy?: string;
+}
+export interface PushSubscriptionItem {
+  id: string; mosqueId: string; endpoint: string; p256dh: string; auth: string;
 }

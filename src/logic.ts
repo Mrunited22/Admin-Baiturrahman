@@ -468,7 +468,7 @@ export function explicitFeaturePaths(config: Pick<MosqueConfig, 'features' | 'fe
 
 /* ---------- menu per jabatan ---------- */
 
-export type MenuId = 'dashboard' | 'foto' | 'jadwal' | 'poster' | 'sekretariat' | 'inventaris' | 'galeri' | 'kas' | 'video' | 'layanan' | 'pengurus' | 'akun' | 'cadangan';
+export type MenuId = 'dashboard' | 'foto' | 'jadwal' | 'poster' | 'sekretariat' | 'inventaris' | 'galeri' | 'kas' | 'video' | 'layanan' | 'pengurus' | 'akun' | 'cadangan' | 'perpustakaan' | 'notifikasi';
 export type MenuRole = 'admin' | 'bendahara' | 'humas' | 'remaja';
 
 /**
@@ -477,7 +477,7 @@ export type MenuRole = 'admin' | 'bendahara' | 'humas' | 'remaja';
  */
 export const MENU_ORDER: MenuId[] = [
   'dashboard', 'foto', 'jadwal', 'poster', 'sekretariat', 'inventaris', 'galeri',
-  'kas', 'video', 'layanan', 'pengurus', 'akun', 'cadangan',
+  'kas', 'video', 'layanan', 'perpustakaan', 'notifikasi', 'pengurus', 'akun', 'cadangan',
 ];
 export const MENU_ROLES: Record<MenuId, MenuRole[]> = {
   dashboard: ['admin', 'bendahara', 'humas', 'remaja'],
@@ -492,6 +492,8 @@ export const MENU_ROLES: Record<MenuId, MenuRole[]> = {
   layanan: ['admin', 'humas'],
   pengurus: ['admin', 'humas'],
   akun: ['admin'],
+  perpustakaan: ['admin', 'humas'],
+  notifikasi: ['admin', 'humas'],
   cadangan: ['admin'],
 };
 export const menusForRole = (role: MenuRole): MenuId[] =>

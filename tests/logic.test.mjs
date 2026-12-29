@@ -193,12 +193,12 @@ test('menu per jabatan: bendahara hanya Beranda+Kas, humas tanpa Kas/Akun/Cadang
   assert.deepEqual(menusForRole('bendahara'), ['dashboard', 'kas']);
   assert.deepEqual(menusForRole('humas'),
     ['dashboard', 'foto', 'jadwal', 'poster', 'sekretariat', 'inventaris', 'galeri',
-      'video', 'layanan', 'pengurus']);
+      'video', 'layanan', 'perpustakaan', 'notifikasi', 'pengurus']);
   assert.deepEqual(menusForRole('remaja'), ['dashboard', 'jadwal', 'poster', 'galeri']);
-  assert.equal(menusForRole('admin').length, 13);
+  assert.equal(menusForRole('admin').length, 15);
   assert.ok(!menusForRole('bendahara').includes('video'));
   // Menu baru tidak untuk bendahara; sekretariat/inventaris bukan remaja.
-  for (const menu of ['sekretariat', 'inventaris', 'galeri']) {
+  for (const menu of ['sekretariat', 'inventaris', 'galeri', 'perpustakaan', 'notifikasi']) {
     assert.ok(!menusForRole('bendahara').includes(menu), menu);
   }
   assert.ok(!menusForRole('remaja').includes('sekretariat'));

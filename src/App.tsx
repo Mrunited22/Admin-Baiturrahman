@@ -15,13 +15,13 @@ import {
   HeartHandshake, KeyRound, ArchiveRestore, Tv,
   RefreshCw, Moon, Sun, ShieldAlert, Eye, Save, Printer, AlertTriangle, Info,
   PlayCircle, ArrowUp, ArrowDown, MoreHorizontal, ChevronRight,
-  EyeOff, Copy, Mail, UserPlus, FileText, Package, Images, Undo2,
+  EyeOff, Copy, Mail, UserPlus, FileText, Package, Images, Undo2, Library, BellRing, Send,
 } from 'lucide-react';
 import { auth, db, firebaseConfig, firebaseReady, MOSQUE_ID } from './firebase';
 import { demoData, exampleConfig } from './demo';
 import type {
   AdminData, AuditLog, Banner, CollectionLoadStatus, DashboardSummary, FridayOfficer,
-  GalleryItem, InventoryItem, Letter, LetterSettings, LetterTemplate, Membership,
+  GalleryItem, InventoryItem, Letter, LetterSettings, LetterTemplate, LibraryItem, Membership,
   MosqueConfig, MosqueEvent, PendingInfaq, PortalContent, Role, Transaction,
 } from './types';
 import {
@@ -407,13 +407,15 @@ type Page = MenuId;
 const MENU_LABELS: Record<Page, string> = {
   dashboard: 'Beranda', foto: 'Foto & Tema', jadwal: 'Jadwal', poster: 'Poster & TV',
   sekretariat: 'Sekretariat', inventaris: 'Inventaris', galeri: 'Galeri',
-  kas: 'Kas', video: 'Video', layanan: 'Layanan', pengurus: 'Pengurus',
+  kas: 'Kas', video: 'Video', layanan: 'Layanan', perpustakaan: 'Perpustakaan',
+  notifikasi: 'Notifikasi', pengurus: 'Pengurus',
   akun: 'Akun', cadangan: 'Cadangan',
 };
 const MENU_ICONS: Record<Page, typeof LayoutDashboard> = {
   dashboard: LayoutDashboard, foto: Palette, jadwal: CalendarDays, poster: Tv,
   sekretariat: FileText, inventaris: Package, galeri: Images,
-  kas: Wallet, video: PlayCircle, layanan: HeartHandshake, pengurus: Users,
+  kas: Wallet, video: PlayCircle, layanan: HeartHandshake, perpustakaan: Library,
+  notifikasi: BellRing, pengurus: Users,
   akun: KeyRound, cadangan: ArchiveRestore,
 };
 const MENUS: { id: Page; label: string; icon: typeof LayoutDashboard; roles: Role[] }[] =
@@ -431,6 +433,7 @@ const LOAD_LABELS: Record<string, string> = {
   letters: 'Arsip Surat', letter_templates: 'Template Surat',
   letter_settings: 'Pengaturan Surat', letter_counter: 'Nomor Surat',
   inventory: 'Inventaris', gallery: 'Galeri',
+  library_items: 'Perpustakaan', push_subscriptions: 'Penerima Notifikasi',
 };
 
 export default function App() {
@@ -541,6 +544,7 @@ export default function App() {
       const [
         configSnap, summarySnap, banners, events, officers, transactions, pending, auditLogs,
         letterSettingsSnap, letterCounterSnap, letterTemplates, letters, inventory, gallery,
+        libraryItems, pushSubscriptions,
       ] = await Promise.all([
         readDoc('config', `${base}/meta/config`),
         readDoc('dashboard_summary', `${base}/meta/dashboard_summary`),
@@ -554,6 +558,8 @@ export default function App() {
         canOffice ? readCol<Letter>('letters') : emptyCol<Letter>(),
         canOffice ? readCol<InventoryItem>('inventory') : emptyCol<InventoryItem>(),
         canOffice || currentRole === 'remaja' ? readGallery() : emptyCol<GalleryItem>(),
+        canOffice ? readCol<LibraryItem>('library_items') : emptyCol<LibraryItem>(),
+        canOffice ? readCol<AdminData['pushSubscriptions'][number]>('push_subscriptions') : emptyCol<AdminData['pushSubscriptions'][number]>(),
       ]);
       let memberships: Membership[] = [];
       try {
@@ -588,6 +594,8 @@ export default function App() {
         letters: letters.items.map((item) => normalizeLetter(item, timeZone)),
         inventory: inventory.items.map((item) => normalizeInventoryItem(item, timeZone)),
         gallery: gallery.items.map((item) => normalizeGalleryItem(item, timeZone)),
+        libraryItems: libraryItems.items,
+        pushSubscriptions: pushSubscriptions.items,
       });
     } catch (e) { fail(e); } finally { setLoading(false); }
   }, [fail]);
@@ -657,7 +665,7 @@ export default function App() {
     const ref = doc(db, `mosques/${MOSQUE_ID}/${col}`, item.id);
     // Rules Paket 1: koleksi baru wajib updatedBy=UID penulis di create DAN
     // update (update parsial tanpa updatedBy ditolak bila penulis lain).
-    const withUpdatedBy = ['letters', 'letter_templates', 'inventory', 'gallery'].includes(col);
+    const withUpdatedBy = ['letters', 'letter_templates', 'inventory', 'gallery', 'library_items'].includes(col);
     if (isNew) {
       const payload: Record<string, unknown> = { ...item, mosqueId: MOSQUE_ID, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), createdBy: actorUid };
       if (withUpdatedBy) payload.updatedBy = actorUid;
@@ -668,7 +676,7 @@ export default function App() {
       const lists: Record<string, { id: string }[]> = {
         banners: data.banners, events: data.events, friday_officers: data.officers,
         letters: data.letters, letter_templates: data.letterTemplates,
-        inventory: data.inventory, gallery: data.gallery,
+        inventory: data.inventory, gallery: data.gallery, library_items: data.libraryItems,
       };
       const old = lists[col]?.find((x) => x.id === item.id) as Record<string, unknown> | undefined;
       const changes = old
@@ -896,6 +904,8 @@ export default function App() {
             {activePage === 'kas' && <KasPage ctx={ctx} focusSection={pageSection} />}
             {activePage === 'video' && <VideoPage ctx={ctx} />}
             {activePage === 'layanan' && <LayananPage ctx={ctx} />}
+            {activePage === 'perpustakaan' && <PerpustakaanPage ctx={ctx} />}
+            {activePage === 'notifikasi' && <NotifikasiPage ctx={ctx} />}
             {activePage === 'pengurus' && <PengurusPage ctx={ctx} />}
             {activePage === 'akun' && <AkunPage ctx={ctx} />}
             {activePage === 'cadangan' && <CadanganPage ctx={ctx} />}
@@ -3444,6 +3454,7 @@ const ENTITY_LABELS: Record<string, string> = {
   transactions: 'Transaksi', pending_infaq: 'Infaq', memberships: 'Pengurus', system: 'Sistem',
   letters: 'Surat', letter_templates: 'Template Surat', letter_settings: 'Pengaturan Surat',
   inventory: 'Inventaris', gallery: 'Galeri',
+  library_items: 'Perpustakaan', push_subscriptions: 'Penerima Notifikasi',
 };
 
 function AkunPage({ ctx }: { ctx: Ctx }) {
@@ -3870,5 +3881,133 @@ function QrPage({ ctx }: { ctx: Ctx }) {
         <p className="a4-foot">Pastikan nama QRIS sesuai nama masjid sebelum berdonasi.</p>
       </section>
     </>
+  );
+}
+
+/* ---------- Paket 2: Perpustakaan (tautan bacaan humas) ---------- */
+function PerpustakaanPage({ ctx }: { ctx: Ctx }) {
+  const d = ctx.data!;
+  const empty: LibraryItem = {
+    id: '', mosqueId: MOSQUE_ID, title: '', category: 'Hadis', url: '', note: '', isActive: true,
+  };
+  const [form, setForm] = useState<LibraryItem>(empty);
+  const [editing, setEditing] = useState(false);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      if (!form.title.trim()) throw new Error('Judul wajib diisi.');
+      if (!/^https:\/\//i.test(form.url.trim())) throw new Error('Tautan wajib diawali https://');
+      const item = { ...form, id: form.id || `lib-${uid()}`, title: form.title.trim(), url: form.url.trim() };
+      await ctx.saveItem('library_items', item, !editing, `Bacaan "${item.title}"`);
+      ctx.setData((p) => p ? {
+        ...p,
+        libraryItems: editing
+          ? p.libraryItems.map((x) => (x.id === item.id ? item : x))
+          : [...p.libraryItems, item],
+      } : p);
+      setForm(empty); setEditing(false);
+    } catch (err) { ctx.fail(err); }
+  };
+  return (
+    <div className="page">
+      <section className="card">
+        <h2 className="section-title">Tambah Tautan Bacaan</h2>
+        <p className="muted">Tautan kitab/bacaan yang izin pakainya jelas. Tampil di rak Perpustakaan portal jamaah.</p>
+        <form onSubmit={submit} className="form-grid">
+          <label>Judul<input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required /></label>
+          <label>Kategori
+            <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
+              {['Qur\u2019an', 'Hadis', 'Fiqih', 'Akhlak', 'Sejarah Islam', 'Lainnya'].map((c) => <option key={c}>{c}</option>)}
+            </select>
+          </label>
+          <label className="span2">Tautan (https://…)<input value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} required /></label>
+          <label className="span2">Catatan singkat<input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></label>
+          <label className="check"><input type="checkbox" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} /> Tampil di portal</label>
+          <div className="row">
+            <button type="submit" className="btn primary"><Save size={16} /> {editing ? 'Simpan Perubahan' : 'Tambah Bacaan'}</button>
+            {editing && <button type="button" className="btn ghost" onClick={() => { setForm(empty); setEditing(false); }}>Batal</button>}
+          </div>
+        </form>
+      </section>
+      <section className="card">
+        <h2 className="section-title">Rak Perpustakaan ({d.libraryItems.length})</h2>
+        {d.libraryItems.length === 0 && <p className="muted">Belum ada tautan tambahan. Qur\u2019an, Barzanji, doa, dan panduan bawaan tetap tampil di portal.</p>}
+        {d.libraryItems.map((item) => (
+          <div key={item.id} className="list-row">
+            <div>
+              <strong>{item.title}</strong>
+              <div className="muted small">{item.category} · {item.isActive ? 'Tampil' : 'Disembunyikan'} · {item.url}</div>
+            </div>
+            <div className="row">
+              <button type="button" className="btn ghost small" onClick={() => { setForm(item); setEditing(true); }}><Pencil size={14} /> Ubah</button>
+              <button type="button" className="btn ghost small danger-text" onClick={async () => {
+                if (await ctx.deleteItem('library_items', item.id, `bacaan "${item.title}"`)) {
+                  ctx.setData((p) => p ? { ...p, libraryItems: p.libraryItems.filter((x) => x.id !== item.id) } : p);
+                }
+              }}><Trash2 size={14} /> Hapus</button>
+            </div>
+          </div>
+        ))}
+      </section>
+    </div>
+  );
+}
+
+/* ---------- Paket 2: Notifikasi push pengumuman ---------- */
+function NotifikasiPage({ ctx }: { ctx: Ctx }) {
+  const d = ctx.data!;
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [workerUrl, setWorkerUrl] = useState(() => localStorage.getItem('push-worker-url') || '');
+  const [sendSecret, setSendSecret] = useState(() => localStorage.getItem('push-send-secret') || '');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState('');
+  const kirim = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      if (!title.trim() || !body.trim()) throw new Error('Judul dan isi pengumuman wajib diisi.');
+      if (!/^https:\/\//i.test(workerUrl.trim())) throw new Error('Alamat pengirim notifikasi belum diisi (https://…). Lihat langkah deploy Worker.');
+      if (!sendSecret.trim()) throw new Error('Kunci pengirim belum diisi.');
+      if (d.pushSubscriptions.length === 0) throw new Error('Belum ada jamaah yang mengizinkan notifikasi.');
+      localStorage.setItem('push-worker-url', workerUrl.trim());
+      localStorage.setItem('push-send-secret', sendSecret.trim());
+      setBusy(true); setResult('');
+      const res = await fetch(workerUrl.trim(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Send-Secret': sendSecret.trim() },
+        body: JSON.stringify({
+          title: title.trim(), body: body.trim(), url: 'https://masjid-baiturahman.pages.dev/',
+          subscriptions: d.pushSubscriptions.map((s) => ({
+            endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth },
+          })),
+        }),
+      });
+      const json = await res.json().catch(() => ({})) as { sent?: number; failed?: number; error?: string };
+      if (!res.ok) throw new Error(json.error || 'Pengirim notifikasi menolak permintaan.');
+      setResult(`Terkirim ke ${json.sent ?? 0} HP, gagal ${json.failed ?? 0}.`);
+      ctx.notify('Notifikasi pengumuman terkirim.');
+    } catch (err) { ctx.fail(err); } finally { setBusy(false); }
+  };
+  return (
+    <div className="page">
+      <section className="card">
+        <h2 className="section-title">Kirim Pengumuman</h2>
+        <p className="muted">
+          Penerima terdaftar: <strong>{d.pushSubscriptions.length} HP</strong> jamaah yang pasang portal
+          dan mengizinkan notifikasi. Alamat HP penerima tidak ditampilkan di sini.
+        </p>
+        <form onSubmit={kirim} className="form-grid">
+          <label className="span2">Judul<input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Kajian malam ini" required /></label>
+          <label className="span2">Isi singkat<textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder="Ba'da Isya di ruang utama, bersama Ustaz…" required /></label>
+          <label className="span2">Alamat pengirim notifikasi<input value={workerUrl} onChange={(e) => setWorkerUrl(e.target.value)} placeholder="https://masjid-push.…workers.dev" /></label>
+          <label className="span2">Kunci pengirim<input type="password" value={sendSecret} onChange={(e) => setSendSecret(e.target.value)} autoComplete="off" /></label>
+          <p className="muted small span2">Alamat dan kunci pengirim diisi sekali sesudah Worker di-deploy, tersimpan hanya di browser pengurus ini.</p>
+          <div className="row">
+            <button type="submit" className="btn primary" disabled={busy}><Send size={16} /> {busy ? 'Mengirim…' : 'Kirim Notifikasi'}</button>
+          </div>
+          {result && <p className="notice span2">{result}</p>}
+        </form>
+      </section>
+    </div>
   );
 }

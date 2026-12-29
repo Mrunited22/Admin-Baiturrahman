@@ -521,3 +521,23 @@ server adalah kontraknya. Koleksi surat/template/inventaris tidak butuh
 composite index baru selama admin query per `mosqueId` saja dan mengurutkan
 di klien; query admin `mosqueId + orderBy ...` akan butuh index tambahan
 dan harus dikoordinasikan sebelum dipakai.
+
+## Tambahan Paket 2 (29 Desember 2026 WITA): bacaan + notifikasi
+
+- Portal: ikon Qur'an/Perpustakaan/Doa di Beranda + daftar Layanan, menu
+  bawah tetap 4. Qur'an 114 surah Arab Utsmani (Tanzil) + terjemahan Kemenag
+  nonkomersial pilot dari AlQuran Cloud saat runtime, cache IndexedDB per
+  surah (offline sesudah dibuka), penanda terakhir, ukuran huruf, audio
+  per ayat online. Barzanji Arab bab awal + Mahalul Qiyam offline
+  (terjemahan bebas belum ketemu, jangan karang). Doa/dzikir ringkas +
+  tasbih. Panduan ibadah tulisan sendiri; Arba'in tautan e-book
+  nonkomersial beratribusi, tidak disalin.
+- `library_items/{itemId}`: {mosqueId,title,category,url https,note,
+  isActive,createdBy,createdAt,updatedAt,updatedBy?}; publik baca aktif
+  saja, tulis admin/humas.
+- `push_subscriptions/{hashEndpoint}`: {mosqueId,endpoint,p256dh,auth,
+  createdAt,updatedAt}; jamaah anonim hanya tulis (daftar/perbarui),
+  baca/hapus hanya admin/humas, endpoint tidak bocor publik.
+- Pengirim: Cloudflare Worker `push-worker/` (gratis), admin membaca
+  penerima lalu POST berkunci `X-Send-Secret`; VAPID private + SEND_SECRET
+  di `.dev.vars` gitignored, jangan commit. Portal/admin jalan tanpa Worker.
